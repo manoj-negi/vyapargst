@@ -322,3 +322,11 @@ Verified:
 - The real database was not written to except by the migration.
 
 Not done (needs a decision): earlier, separate customer records were created per section (for example two "Canara Bank - Regional Office" records, with Retail Asset Hub and GA). They are left as they are. Merging them into one customer and moving the section onto their invoices would be a data change, so it was not done.
+
+### Backfill of existing invoices (2026-11-03)
+At your request, existing invoices now show the section they were issued with.
+- **Backup first:** `~/vyapargst-backups/2026-11-03_224852_pre-department-backfill`.
+- **What ran:** `npm run backfill:departments -- --apply` copied the customer record's section / department onto each sale document that had none (the party snapshot is used first when one exists). It ran on the test copy first, then on the real database.
+- **Result on the real database:** 34 invoices filled (GA 16, Retail Asset Hub 12, HRM 5, Insurance Section 1). Totals, balances, payments, stock and every customer record are byte-identical before and after.
+- **Audit and undo:** each change has an `AuditLog` row (action `BACKFILL_DEPARTMENT`). To undo, set `department` back to NULL for those entity ids. Running the script without `--apply` only previews.
+- **Printout change:** these invoices now print "SECTION / DEPARTMENT: HRM" instead of "SECTION: HRM". The value is the same; only the label differs.

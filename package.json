@@ -16,7 +16,8 @@
     "test": "vitest run",
     "backup": "tsx src/scripts/backup.ts",
     "restore": "tsx src/scripts/restore.ts",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "backfill:departments": "tsx src/scripts/backfill-departments.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.20.0",
