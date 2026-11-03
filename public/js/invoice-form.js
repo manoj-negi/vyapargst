@@ -85,7 +85,26 @@
     });
 
     nameInput.addEventListener("blur", () => {
-      setTimeout(() => (menu.innerHTML = ""), 150);
+      setTimeout(() => closeMenu(menu, nameInput), 150);
+    });
+
+    // Keyboard: ↑/↓ move through suggestions, Enter picks, Esc closes
+    nameInput.addEventListener("keydown", (e) => {
+      const items = Array.from(menu.querySelectorAll(".autocomplete-item[data-index]"));
+      if (!items.length) return;
+      let current = items.findIndex((el) => el.classList.contains("active"));
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        current = e.key === "ArrowDown" ? (current + 1) % items.length : (current - 1 + items.length) % items.length;
+        items.forEach((el, i) => el.classList.toggle("active", i === current));
+        items[current].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter" && current >= 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        items[current].dispatchEvent(new MouseEvent("mousedown"));
+      } else if (e.key === "Escape") {
+        closeMenu(menu, nameInput);
+      }
     });
 
     [qtyInput, priceInput, discountInput, discountTypeSelect].forEach((el) => {
@@ -108,29 +127,55 @@
     menu.style.width = `${Math.max(rect.width, 280)}px`;
   }
 
+  function escapeHtml(text) {
+    return String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+
+  function closeMenu(menu, input) {
+    menu.innerHTML = "";
+    if (input) input.setAttribute("aria-expanded", "false");
+  }
+
   function renderAutocomplete(menu, row, results) {
-    positionMenu(menu, row.querySelector(".item-name-input"));
-    if (results.length === 0) {
-      menu.innerHTML = `<div class="autocomplete-item text-muted">No matching items</div>`;
-      return;
-    }
-    menu.innerHTML = results
-      .map(
-        (p) => `
-      <div class="autocomplete-item" data-id="${p.id}">
-        ${p.name}
-        <div class="ac-sub">${p.itemCode || ""} ${p.hsnCode ? "· HSN " + p.hsnCode : ""} · Stock: ${p.currentStock}</div>
-      </div>`
-      )
-      .join("");
+    const input = row.querySelector(".item-name-input");
+    positionMenu(menu, input);
+    const typed = input.value.trim();
+    const createOption = typed
+      ? `<div class="autocomplete-item ac-create" data-index="${results.length}" data-create="1" role="option"><i class="icon-plus"></i> Create item “${escapeHtml(typed)}”</div>`
+      : "";
+    menu.innerHTML =
+      (results.length === 0 ? `<div class="autocomplete-item text-muted">No matching items</div>` : "") +
+      results
+        .map((p, i) => {
+          const price = isPurchase ? p.purchasePrice : p.salePrice;
+          const stock = p.isService ? "Service" : `Stock ${Number(p.currentStock)}${p.unitName ? " " + escapeHtml(p.unitName) : ""}`;
+          return `
+      <div class="autocomplete-item${i === 0 ? " active" : ""}" data-id="${p.id}" data-index="${i}" role="option">
+        <div class="d-flex justify-content-between gap-2"><span>${escapeHtml(p.name)}</span><span class="num">${money(price)}</span></div>
+        <div class="ac-sub">${[p.itemCode, p.hsnCode ? "HSN " + p.hsnCode : "", stock].filter(Boolean).map(escapeHtml).join(" · ")}</div>
+      </div>`;
+        })
+        .join("") +
+      createOption;
+    input.setAttribute("aria-expanded", "true");
     menu.querySelectorAll(".autocomplete-item[data-id]").forEach((item) => {
       item.addEventListener("mousedown", (e) => {
         e.preventDefault();
         const product = results.find((p) => p.id === item.dataset.id);
         applyProductToRow(row, product);
-        menu.innerHTML = "";
+        closeMenu(menu, input);
+        row.querySelector(".qty-input").focus();
+        row.querySelector(".qty-input").select();
       });
     });
+    const create = menu.querySelector("[data-create]");
+    if (create) {
+      create.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        closeMenu(menu, input);
+        openNewItemModal(row, typed);
+      });
+    }
   }
 
   function applyProductToRow(row, product) {
@@ -149,6 +194,12 @@
       row.querySelector(".discount-type-select").value = product.defaultDiscountType || "PERCENTAGE";
     }
     row.dataset.availableStock = product.currentStock;
+    const hint = row.querySelector(".stock-hint");
+    if (hint) {
+      const stock = Number(product.currentStock);
+      hint.textContent = product.isService ? "" : `In stock: ${stock}${product.unitName ? " " + product.unitName : ""}`;
+      hint.classList.toggle("low", !product.isService && stock <= 0);
+    }
     scheduleRecalc();
   }
 
@@ -269,6 +320,7 @@
     );
     if (stickyTotalDisplay) stickyTotalDisplay.textContent = money(0);
     updatePaymentStatus(0);
+    tbody.querySelectorAll(".taxable-cell, .cgst-cell, .sgst-cell, .igst-cell, .total-cell").forEach((c) => (c.textContent = money(0)));
   }
 
   function updatePaymentStatus(total) {
@@ -276,20 +328,97 @@
     const received = Number(receivedInput.value || 0);
     const balance = Math.max(total - received, 0);
     balanceDisplay.textContent = money(balance);
+    const stickyBalance = document.getElementById("stickyBalanceDisplay");
+    if (stickyBalance) stickyBalance.textContent = money(balance);
 
     if (received <= 0) {
-      paymentStatusBadge.textContent = "UNPAID";
+      paymentStatusBadge.textContent = "Unpaid";
       paymentStatusBadge.className = "status-badge status-unpaid";
     } else if (received >= total && total > 0) {
-      paymentStatusBadge.textContent = "PAID";
+      paymentStatusBadge.textContent = "Paid";
       paymentStatusBadge.className = "status-badge status-paid";
     } else {
-      paymentStatusBadge.textContent = "PARTIALLY PAID";
+      paymentStatusBadge.textContent = "Partly paid";
       paymentStatusBadge.className = "status-badge status-partial";
     }
   }
 
-  addRowBtn.addEventListener("click", () => addRow());
+  addRowBtn.addEventListener("click", () => addRow().querySelector(".item-name-input").focus());
+
+  // Enter moves to the next field in the row; on the last field of the last row it adds a new row.
+  tbody.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.target.matches(".item-name-input[aria-expanded='true']")) return;
+    const row = e.target.closest("tr");
+    if (!row) return;
+    e.preventDefault();
+    const fields = Array.from(row.querySelectorAll("input:not([type=hidden]), select"));
+    const next = fields[fields.indexOf(e.target) + 1];
+    if (next) { next.focus(); if (next.select) next.select(); return; }
+    const nextRow = row.nextElementSibling || addRow();
+    nextRow.querySelector(".item-name-input").focus();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      addRow().querySelector(".item-name-input").focus();
+    }
+  });
+
+  // "New item" dialog: saves the item and fills it into the row it was opened from (or a new row)
+  const newItemModalEl = document.getElementById("newItemModal");
+  const newItemForm = document.getElementById("newItemForm");
+  let newItemTargetRow = null;
+  function openNewItemModal(row, name) {
+    if (!newItemModalEl || !window.bootstrap) return;
+    newItemTargetRow = row || null;
+    newItemForm.reset();
+    newItemForm.elements.name.value = name || "";
+    window.bootstrap.Modal.getOrCreateInstance(newItemModalEl).show();
+  }
+  if (newItemModalEl) {
+    newItemModalEl.addEventListener("show.bs.modal", (e) => {
+      // Opened from the "New item" button rather than from search: fill an empty row if there is one
+      if (e.relatedTarget) {
+        newItemForm.reset();
+        newItemTargetRow = Array.from(tbody.querySelectorAll("tr")).find((r) => !r.querySelector(".item-name-input").value.trim()) || null;
+      }
+      document.getElementById("newItemErrors").classList.add("d-none");
+    });
+    newItemModalEl.addEventListener("shown.bs.modal", () => newItemForm.elements.name.focus());
+    newItemForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!newItemForm.checkValidity()) { newItemForm.reportValidity(); return; }
+      const saveBtn = document.getElementById("newItemSave");
+      const errorsBox = document.getElementById("newItemErrors");
+      saveBtn.disabled = true;
+      try {
+        const res = await fetch("/api/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(Object.fromEntries(new FormData(newItemForm))),
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          errorsBox.innerHTML = "<ul class='mb-0'>" + (body.errors || [body.error || "Could not save the item"]).map((m) => `<li>${escapeHtml(m)}</li>`).join("") + "</ul>";
+          errorsBox.classList.remove("d-none");
+          return;
+        }
+        const row = newItemTargetRow && document.body.contains(newItemTargetRow) ? newItemTargetRow : addRow();
+        applyProductToRow(row, body.product);
+        // Bootstrap ignores hide() while the open animation is still running, so retry after it
+        const instance = window.bootstrap.Modal.getInstance(newItemModalEl);
+        instance.hide();
+        setTimeout(() => { if (newItemModalEl.classList.contains("show")) instance.hide(); }, 400);
+        if (window.showToast) window.showToast(`Item “${escapeHtml(body.product.name)}” saved.`);
+        row.querySelector(".qty-input").focus();
+      } catch (err) {
+        errorsBox.textContent = "Network error — please try again.";
+        errorsBox.classList.remove("d-none");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  }
 
   // A fixed menu would drift away from its input on scroll, so close it instead
   window.addEventListener(
@@ -314,19 +443,7 @@
     });
   }
 
-  // A second click or Enter while the first save is in flight must not submit the bill twice.
-  // (The server also rejects repeats via the form's clientToken.)
-  form.addEventListener("submit", (e) => {
-    if (form.dataset.submitting === "1") {
-      e.preventDefault();
-      return;
-    }
-    form.dataset.submitting = "1";
-    form.querySelectorAll('button[type="submit"]').forEach((b) => {
-      b.disabled = true;
-      b.textContent = "Saving…";
-    });
-  });
+  // Double-submit protection and the saving spinner come from app.js (plus the server-side clientToken).
 
   // Bootstrap with existing rows (edit mode) or one empty row (create mode)
   const existingRows = window.__invoiceExistingItems || [];

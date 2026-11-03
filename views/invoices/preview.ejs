@@ -7,88 +7,89 @@
   function inr(n) { return '₹' + Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}); }
 %>
 
-<div class="d-flex justify-content-between align-items-center mb-3 no-print flex-wrap gap-2">
-  <div>
-    <h5 class="fw-bold mb-0"><%= config.label %> <%= invoice.invoiceNo %></h5>
-    <% if (cancelled) { %>
-      <span class="status-badge text-bg-secondary">CANCELLED</span>
-    <% } else if (config.docType === 'ESTIMATE') { %>
-      <span class="status-badge <%= invoice.convertedTo ? 'status-paid' : 'status-partial' %>"><%= invoice.convertedTo ? 'CONVERTED' : 'OPEN' %></span>
-    <% } else { %>
-      <span class="status-badge <%= invoice.paymentStatus === 'PAID' ? 'status-paid' : (invoice.paymentStatus === 'PARTIALLY_PAID' ? 'status-partial' : 'status-unpaid') %>">
-        <%= invoice.paymentStatus.replace('_',' ') %>
-      </span>
-    <% } %>
-  </div>
-  <div class="d-flex gap-2 flex-wrap" data-shortcut-print>
-    <% if (!cancelled) { %>
-      <a href="<%= config.basePath %>/<%= invoice.id %>/edit" class="btn btn-outline-primary"><i class="icon-edit"></i> Edit</a>
-      <% if (settles && Number(invoice.balance) > 0) { %>
-        <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#paymentModal">Record Payment</button>
-      <% } %>
-      <% if (config.docType === 'ESTIMATE' && !invoice.convertedTo) { %>
-        <a href="/invoices/new?fromEstimate=<%= invoice.id %>" class="btn btn-outline-success">Convert to Invoice</a>
-      <% } %>
-      <% if (returnBase) { %>
-        <a href="<%= returnBase %>/new?against=<%= invoice.id %>" class="btn btn-outline-warning"><%= config.docType === 'SALE_INVOICE' ? 'Sale Return' : 'Purchase Return' %></a>
-      <% } %>
-      <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#cancelModal">Cancel</button>
-    <% } %>
-    <button type="button" class="btn btn-outline-secondary" onclick="window.print()"><i class="icon-printer"></i> Print (Ctrl+P)</button>
-    <a href="<%= config.basePath %>/<%= invoice.id %>/pdf" class="btn btn-primary-app"><i class="icon-download"></i> Download PDF</a>
-  </div>
-</div>
+<%
+  var statusBadge = cancelled ? '<span class="status-badge status-cancelled">Cancelled</span>'
+    : config.docType === 'ESTIMATE' ? '<span class="status-badge ' + (invoice.convertedTo ? 'status-paid' : 'status-open') + '">' + (invoice.convertedTo ? 'Converted' : 'Open') + '</span>'
+    : '<span class="status-badge ' + paymentStatusClass(invoice.paymentStatus) + '">' + paymentStatusLabel(invoice.paymentStatus) + '</span>';
+  var acts = '';
+  if (!cancelled) {
+    if (settles && Number(invoice.balance) > 0) acts += '<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#paymentModal"><i class="icon-indian-rupee"></i> ' + (config.settlementDirection === 'IN' ? 'Receive payment' : 'Make payment') + '</button>';
+    if (config.docType === 'ESTIMATE' && !invoice.convertedTo) acts += '<a href="/invoices/new?fromEstimate=' + invoice.id + '" class="btn btn-primary"><i class="icon-arrow-right-left"></i> Convert to invoice</a>';
+    acts += '<a href="' + config.basePath + '/' + invoice.id + '/edit" class="btn btn-outline-secondary"><i class="icon-pencil"></i> Edit</a>';
+  }
+  acts += '<button type="button" class="btn btn-outline-secondary" onclick="window.print()" title="Print (Ctrl+P)"><i class="icon-printer"></i> Print</button>';
+  acts += '<a href="' + config.basePath + '/' + invoice.id + '/pdf" class="btn btn-outline-secondary"><i class="icon-download"></i> PDF</a>';
+  var more = '';
+  if (!cancelled) {
+    if (returnBase) more += '<li><a class="dropdown-item" href="' + returnBase + '/new?against=' + invoice.id + '"><i class="icon-undo-2"></i> ' + (config.docType === 'SALE_INVOICE' ? 'Sale return (credit note)' : 'Purchase return (debit note)') + '</a></li>';
+    if (more) more += '<li><hr class="dropdown-divider"></li>';
+    more += '<li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#cancelModal"><i class="icon-ban"></i> Cancel ' + config.label.toLowerCase() + '</button></li>';
+    acts += '<div class="dropdown"><button class="btn btn-outline-secondary btn-icon" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions" title="More actions"><i class="icon-ellipsis"></i></button><ul class="dropdown-menu dropdown-menu-end">' + more + '</ul></div>';
+  }
+%>
+<div class="page page-medium" data-shortcut-print>
+<%- include('../partials/page-header', {
+  title: config.label + ' ' + invoice.invoiceNo,
+  badge: statusBadge,
+  subtitle: customer.name + ' · ' + fdate(invoice.invoiceDate) + ' · ' + inr(invoice.total) + (settles && !cancelled && Number(invoice.balance) > 0 ? ' · ' + inr(invoice.balance) + ' due' : ''),
+  back: { href: config.basePath, label: config.pluralLabel, key: config.basePath },
+  actions: acts
+}) %>
 
 <% if (cancelled) { %>
-  <div class="alert alert-secondary no-print small">
-    Cancelled <%= invoice.cancelledAt ? new Date(invoice.cancelledAt).toLocaleString('en-IN') : '' %><%= invoice.cancelReason ? ' — ' + invoice.cancelReason : '' %>.
+  <div class="alert alert-secondary no-print">
+    <strong>Cancelled</strong> <%= invoice.cancelledAt ? 'on ' + fdate(invoice.cancelledAt) : '' %><%= invoice.cancelReason ? ' — ' + invoice.cancelReason : '' %>.
     Its stock and balance effects were reversed; the number stays used.
   </div>
 <% } %>
 
 <% if (invoice.convertedFrom || invoice.convertedTo || invoice.originalDoc || invoice.returns.length || activeAllocations.length) { %>
-<div class="card p-3 mb-3 no-print small">
-  <% if (invoice.convertedFrom) { %><div>Created from estimate <a href="/estimates/<%= invoice.convertedFrom.id %>"><%= invoice.convertedFrom.invoiceNo %></a></div><% } %>
-  <% if (invoice.convertedTo) { %><div>Converted to invoice <a href="/invoices/<%= invoice.convertedTo.id %>"><%= invoice.convertedTo.invoiceNo %></a><%= invoice.convertedTo.status === 'CANCELLED' ? ' (cancelled)' : '' %></div><% } %>
-  <% if (invoice.originalDoc) { %>
-    <div>Against <a href="<%= invoice.originalDoc.docType === 'SALE_INVOICE' ? '/invoices' : '/purchases' %>/<%= invoice.originalDoc.id %>"><%= invoice.originalDoc.invoiceNo %></a>
-      — <%= inr(invoice.adjustedAmount) %> set off against its balance</div>
-  <% } %>
-  <% invoice.returns.forEach(function(r) { %>
-    <div><%= r.docType === 'CREDIT_NOTE' ? 'Credit note' : 'Debit note' %> <a href="<%= r.docType === 'CREDIT_NOTE' ? '/credit-notes' : '/debit-notes' %>/<%= r.id %>"><%= r.invoiceNo %></a> — <%= inr(r.total) %> (<%= inr(r.adjustedAmount) %> set off)</div>
-  <% }) %>
-  <% if (activeAllocations.length) { %>
-    <div class="mt-2 fw-semibold">Payments</div>
-    <% activeAllocations.forEach(function(a) { %>
-      <div><a href="/payments/<%= a.voucher.id %>"><%= a.voucher.voucherNo %></a> · <%= new Date(a.voucher.date).toLocaleDateString('en-IN') %> · <%= a.voucher.mode.replace('_',' ') %> · <%= inr(a.amount) %></div>
-    <% }) %>
-  <% } %>
+<div class="panel mb-3 no-print">
+  <div class="panel-header"><h2 class="panel-title">Linked records</h2></div>
+  <div class="table-scroll">
+    <table class="table table-app">
+      <tbody>
+        <% if (invoice.convertedFrom) { %><tr><td style="width:180px" class="muted">Created from estimate</td><td><a href="/estimates/<%= invoice.convertedFrom.id %>" class="cell-main"><%= invoice.convertedFrom.invoiceNo %></a></td><td></td></tr><% } %>
+        <% if (invoice.convertedTo) { %><tr><td style="width:180px" class="muted">Converted to invoice</td><td><a href="/invoices/<%= invoice.convertedTo.id %>" class="cell-main"><%= invoice.convertedTo.invoiceNo %></a><%= invoice.convertedTo.status === 'CANCELLED' ? ' (cancelled)' : '' %></td><td></td></tr><% } %>
+        <% if (invoice.originalDoc) { %>
+          <tr><td class="muted">Returned against</td><td><a href="<%= invoice.originalDoc.docType === 'SALE_INVOICE' ? '/invoices' : '/purchases' %>/<%= invoice.originalDoc.id %>" class="cell-main"><%= invoice.originalDoc.invoiceNo %></a> <span class="cell-sub">dated <%= fdate(invoice.originalDoc.invoiceDate) %></span></td><td class="num"><%= inr(invoice.adjustedAmount) %> set off</td></tr>
+        <% } %>
+        <% invoice.returns.forEach(function(r) { %>
+          <tr><td class="muted"><%= r.docType === 'CREDIT_NOTE' ? 'Credit note' : 'Debit note' %></td><td><a href="<%= r.docType === 'CREDIT_NOTE' ? '/credit-notes' : '/debit-notes' %>/<%= r.id %>" class="cell-main"><%= r.invoiceNo %></a> <span class="cell-sub"><%= fdate(r.invoiceDate) %> · <%= inr(r.total) %></span></td><td class="num"><%= inr(r.adjustedAmount) %> set off</td></tr>
+        <% }) %>
+        <% activeAllocations.forEach(function(a) { %>
+          <tr><td class="muted">Payment</td><td><a href="/payments/<%= a.voucher.id %>" class="cell-main"><%= a.voucher.voucherNo %></a> <span class="cell-sub"><%= fdate(a.voucher.date) %> · <%= modeLabel(a.voucher.mode) %><%= a.voucher.reference ? ' · ' + a.voucher.reference : '' %></span></td><td class="num"><%= inr(a.amount) %></td></tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
 </div>
 <% } %>
 
-<div class="card">
+<div class="card doc-scroll">
   <%- include('_invoice-document') %>
+</div>
 </div>
 
 <% if (settles && !cancelled) { %>
 <div class="modal fade no-print" id="paymentModal" tabindex="-1">
   <div class="modal-dialog">
     <div class="modal-content">
-      <form method="POST" action="<%= config.basePath %>/<%= invoice.id %>/payment" onsubmit="this.querySelector('[type=submit]').disabled=true">
+      <form method="POST" action="<%= config.basePath %>/<%= invoice.id %>/payment">
         <input type="hidden" name="clientToken" value="<%= paymentToken %>">
         <div class="modal-header">
-          <h6 class="modal-title fw-bold"><%= config.settlementDirection === 'IN' ? 'Receive Payment' : 'Make Payment' %></h6>
+          <h2 class="modal-title"><%= config.settlementDirection === 'IN' ? 'Receive payment' : 'Make payment' %> · <%= invoice.invoiceNo %></h2>
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
           <div class="mb-3">
-            <label class="form-label small fw-semibold">Amount</label>
-            <input type="number" name="amount" class="form-control" min="0.01" step="0.01" max="<%= Number(invoice.balance) %>" value="<%= Number(invoice.balance) %>" required>
+            <label class="form-label" for="payAmount">Amount</label>
+            <div class="price-pair w-money"><span class="rupee">₹</span><input type="number" id="payAmount" name="amount" class="form-control" min="0.01" step="0.01" max="<%= Number(invoice.balance) %>" value="<%= Number(invoice.balance) %>" required></div>
             <div class="form-text">Balance due: <%= inr(invoice.balance) %></div>
           </div>
           <div class="row g-2">
             <div class="col-6">
-              <label class="form-label small fw-semibold">Mode</label>
+              <label class="form-label">Mode</label>
               <select name="type" class="form-select">
                 <option value="CASH">Cash</option>
                 <option value="UPI">UPI</option>
@@ -98,18 +99,18 @@
               </select>
             </div>
             <div class="col-6">
-              <label class="form-label small fw-semibold">Date</label>
+              <label class="form-label">Date</label>
               <input type="date" name="date" class="form-control" value="<%= new Date().toISOString().slice(0,10) %>">
             </div>
           </div>
           <div class="mt-2">
-            <label class="form-label small fw-semibold">Reference (UTR / cheque no.)</label>
+            <label class="form-label">Reference <span class="text-muted fw-normal">(UTR / cheque no.)</span></label>
             <input type="text" name="reference" class="form-control" maxlength="60">
           </div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
-          <button type="submit" class="btn btn-primary-app">Save Payment</button>
+          <button type="submit" class="btn btn-primary">Save payment</button>
         </div>
       </form>
     </div>
@@ -121,20 +122,20 @@
 <div class="modal fade no-print" id="cancelModal" tabindex="-1">
   <div class="modal-dialog">
     <div class="modal-content">
-      <form method="POST" action="<%= config.basePath %>/<%= invoice.id %>/cancel" onsubmit="this.querySelector('[type=submit]').disabled=true">
+      <form method="POST" action="<%= config.basePath %>/<%= invoice.id %>/cancel">
         <div class="modal-header">
-          <h6 class="modal-title fw-bold">Cancel <%= config.label %> <%= invoice.invoiceNo %>?</h6>
+          <h2 class="modal-title">Cancel <%= config.label.toLowerCase() %> <%= invoice.invoiceNo %>?</h2>
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body small">
           <p>The <%= config.label.toLowerCase() %> stays on record (marked cancelled) and its number is not reused. Stock and party balance effects are reversed.
           <% if (activeAllocations.length) { %><strong class="text-danger">It has payments recorded — cancel those payments first.</strong><% } %></p>
-          <label class="form-label fw-semibold">Reason</label>
-          <input type="text" name="reason" class="form-control" maxlength="200" required>
+          <label class="form-label" for="cancelReason">Reason <span class="req">*</span></label>
+          <input type="text" id="cancelReason" name="reason" class="form-control" maxlength="200" required placeholder="e.g. Entered twice by mistake">
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep</button>
-          <button type="submit" class="btn btn-danger">Cancel <%= config.label %></button>
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep it</button>
+          <button type="submit" class="btn btn-danger" <%= activeAllocations.length ? 'disabled' : '' %>>Cancel <%= config.label.toLowerCase() %></button>
         </div>
       </form>
     </div>

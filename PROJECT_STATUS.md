@@ -1,6 +1,6 @@
 # Project Status — Vyapar-style workflows upgrade
 
-Updated: 2026-11-03. Earlier audit notes remain in `APP_STATUS.md`.
+Updated: 2026-11-03. Earlier audit notes remain in `APP_STATUS.md`. The UI/UX redesign is in section 9.
 
 Stack (unchanged): Express + EJS + TypeScript, Prisma 5 + PostgreSQL, Puppeteer for PDFs, decimal.js for money.
 
@@ -203,3 +203,101 @@ If `pg_dump`/`pg_restore` can't be found, or are older than the server, set `PG_
 2. Schedule automatic daily backups (for example a cron or launchd job running `npm run backup -- daily`) and copy them off this machine.
 3. Optional GSTR-1 export, a UPI QR code, opening cash/bank balances, and a cost-based profit report once cost tracking exists.
 4. Test databases left from this work, which can be dropped by hand when no longer needed: `vyapargst_restore_test`, `vyapargst_restore_test_before_restore_20261103155303`, `vyapargst_test`. Keep `vyapargst_test` if you want to run the integration tests.
+
+## 9. UI/UX redesign (branch `ui-ux-redesign`, 2026-11-03)
+
+Checkpoint first: the functional upgrade was committed as `fc6d135` on `master` and pushed to `anil` (github.com/anilnegi844/vyapargst). The redesign is on the `ui-ux-redesign` branch, created from that commit.
+
+No schema, migration, calculation or route changes were made. Form field names, data bindings and the printed document / PDF templates (`_invoice-document.ejs`, `pdf.ejs`) are unchanged.
+
+### Design system (`public/css/app.css`, rewritten)
+- **Tokens:** slate neutrals, navy sidebar, one blue primary, and green/amber/red/slate status colours.
+- **Shape and type:** 36px controls (30px small), 6–10px radii, restrained shadows, the Inter font, tabular numbers.
+- **Bootstrap:** overridden through its CSS variables, so existing markup picks up the new look.
+- **Shared components:**
+  - page header (title, context line, back link, actions)
+  - panels, and form sections, some of them collapsible
+  - the sized 12-column form grid `.fgrid` (`s2`–`s9`)
+  - price + With/Without Tax pairs, segmented controls, a compact image uploader with preview
+  - sticky action bar
+  - KPI tiles, filter bar and chips, data tables, status badges
+  - empty states, alerts, modals, dropdowns, tiles, definition lists
+- **Accessibility and printing:** visible keyboard focus everywhere, a skip link, and print rules that hide the app chrome.
+- **Older class names** (`btn-primary-app`, `btn-accent`, `stat-card`, `sale-*`) still work. Orange "accent" buttons are now the blue primary.
+
+### Shared behaviour (`public/js/app.js`, new; opt-in data attributes)
+- **Sidebar:** desktop collapse is remembered between visits; on mobile it's a drawer with a dimmed overlay and Esc to close.
+- **`data-confirm` dialogs** for consequential actions. They can ask for a reason, which is used for cancelling payments and expenses; this replaces the browser `confirm()`/`prompt()`.
+- **Saving:** a spinner and double-submit block on every POST form. The clicked button's value (Save & print, Save & add another) is sent exactly once.
+- **`data-dirty-guard`:** warns before leaving a form with unsaved changes.
+- **Lists remember their filters:** back links on detail and form pages return to the filtered list.
+- **`data-sortable` tables** with keyboard-accessible column sorting, plus client-side pagination of 50 or 100 rows over the data the server already sends.
+- **Save & print:** saving with print opens the print dialog on the saved document.
+- **Shortcuts:** Alt+I new invoice, Alt+R payment in, Alt+P purchase; Ctrl+S save and Ctrl+P print as before.
+
+### Template helpers (`src/lib/viewHelpers.ts`, available in every view)
+- `inr`, `fdate` (03 Nov 2026), `qty`, payment status labels and classes, mode labels.
+- `fieldError` / `invalid` show validation errors beside the field. Controllers pass `fieldErrors` from Zod paths.
+
+### Screens
+Every route was audited and moved onto the shared header, panel, table and form patterns:
+- dashboard
+- items list and form
+- parties list, form and statement
+- all five document types (list, form, detail)
+- payments (list, form, detail) and expenses (list, form)
+- reports index and report page
+- business profile, numbering & billing, tax rates, HSN codes, backup
+- login, 404 and error pages
+
+Highlights:
+- **Add Item:**
+  - five sections: basic details, units, pricing & tax, stock, and optional image/discount
+  - fields sized to their content, with prices aligned with their tax-treatment selector
+  - SAC label and stock section hidden for services
+  - image upload with preview, replace and remove
+  - sticky Save / Save & add another
+  - stock adjustment and stock history in a side column when editing
+- **Invoice / purchase entry:**
+  - keyboard-driven item search (↑/↓/Enter/Esc); Enter moves through a row and adds a new row at the end; Alt+A adds a row
+  - "Create item …" in the search results and a "New item" button open a dialog that saves the item and fills it into the row without losing the invoice
+  - stock shown under each line
+  - per-line CGST/SGST/IGST columns hidden below 1500px so the item column has room; the tax split stays in the totals panel and on the print
+  - sticky bar with total, balance, Cancel, Save & print and Save
+- **Lists:** KPI row, compact filter bar with Clear, sortable columns, money right-aligned, consistent dates and badges, icon row actions, truncation with tooltips for long names, empty states that tell you what to do next, and sticky headers inside a contained scroll area.
+- **Document detail:** status badge, primary action first, less common actions (return, cancel) in a "More" menu, a linked-records table (payments, returns, conversions), and the cancel dialog with a required reason.
+- **Reports:** a tile index with descriptions; report pages with date presets (This month / Last month / This FY), an Export menu (PDF/CSV), Indian-format amounts on screen (CSV keeps plain numbers), and no sorting on the GST summary so its sections stay in order.
+
+Small fixes made along the way:
+- Duplicate live-filter script on the item list (every keystroke fetched twice).
+- Item category lost after a validation error.
+- Tax/HSN "add" and duplicate GST rates crashing with a 500 page; they now show a message.
+- Typed email lost on a failed sign-in.
+- Business profile now confirms the save and stays on the page.
+- Invoice document scrolls inside its card on phones instead of making the page overflow.
+- Quick-create dialogs close reliably even when saved while still opening.
+
+New endpoint: `POST /api/products`, the JSON quick-create used by the invoice "New item" dialog. It uses the same validation as the item form.
+
+### Checks performed
+- `tsc --noEmit` clean, `npm run build` OK, `node --check` on all browser scripts. Unit tests 18/18 and integration tests 16/16, unchanged.
+- **All 50 pages and reports return 200** on a server running against the restored copy of the real data. Unknown URLs return 404.
+- **Screenshots reviewed at 1366×768, 1440×900, 1920×1080 and 390×844 (mobile)** for dashboard, lists, invoice/purchase entry, Add/Edit Item, party statement, payment form, reports, settings and the business profile. Horizontal page overflow was measured automatically; the only case, the invoice preview on mobile, is fixed.
+- **Scripted browser checks on test data** (all pass):
+  - keyboard item search and selection; Enter adds a row
+  - create item from the invoice without losing rows
+  - live totals; Save & print saves once and opens print
+  - Add Item validation marks the field and keeps the typed values
+  - unsaved-changes warning
+  - delete confirmation (dismissed, nothing removed)
+  - back link keeps list filters
+  - column sorting; sidebar collapse remembered
+- **Invoices created through the new UI** have header total = taxable + tax + round-off, every line saved, and stock movements written.
+- **Printing:** the invoice in print mode shows only the document. Server PDFs for invoice, purchase bill and a report download (application/pdf).
+- **Real data:** only the test copy was written to; the real database was not.
+
+### Remaining UI issues / ideas
+- The item table is horizontally scrollable on phones; entry works but is cramped. A dedicated mobile line editor would be better.
+- Changing the party on Payment In/Out reloads the form; choose the party first, then type the amount.
+- Client-side sorting and pagination cover the up to 500 rows a list loads. Older documents are reached by narrowing the date filter (the list says so).
+- Inter is loaded from Google Fonts. Offline, the system font is used and looks slightly different.

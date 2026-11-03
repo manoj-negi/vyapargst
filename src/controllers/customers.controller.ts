@@ -9,6 +9,7 @@ import { partyBalances, partyStatement } from "../services/parties/ledger";
 import { writeAudit } from "../services/audit/audit";
 import { toCsv, sendCsv } from "../services/reports/csv";
 import { renderReportPdf } from "../services/reports/reportPdf";
+import { fieldErrorsFrom } from "../lib/viewHelpers";
 
 export const customerSchema = z.object({
   name: z.string().trim().min(1, "Customer name is required"),
@@ -135,6 +136,7 @@ export async function createCustomer(req: Request, res: Response) {
   const parsed = customerSchema.safeParse(req.body);
 
   if (!parsed.success) {
+    res.locals.fieldErrors = fieldErrorsFrom(parsed.error);
     return res.status(422).render("customers/form", {
       title: "Add Customer",
       activeNav: "customers",
@@ -163,6 +165,7 @@ export async function updateCustomer(req: Request, res: Response) {
 
   const parsed = customerSchema.safeParse(req.body);
   if (!parsed.success) {
+    res.locals.fieldErrors = fieldErrorsFrom(parsed.error);
     return res.status(422).render("customers/form", {
       title: "Edit Customer",
       activeNav: "customers",

@@ -8,6 +8,7 @@ import connectPgSimple from "connect-pg-simple";
 import { Pool } from "pg";
 import { env } from "./config/env";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
+import { viewHelpers } from "./lib/viewHelpers";
 
 import { authRouter } from "./routes/auth.routes";
 import { dashboardRouter } from "./routes/dashboard.routes";
@@ -27,6 +28,7 @@ export function createApp() {
 
   app.set("view engine", "ejs");
   app.set("views", path.join(__dirname, "../views"));
+  Object.assign(app.locals, viewHelpers);
 
   app.use(express.urlencoded({ extended: true }));
   app.use(express.json());
@@ -52,6 +54,8 @@ export function createApp() {
   // Site-wide locals available to every EJS view without re-passing them from each controller.
   app.use((req, res, next) => {
     res.locals.userName = req.session.userName || "";
+    res.locals.fieldErrors = {};
+    res.locals.currentPath = req.path;
     if (req.session.flash) {
       res.locals.flash = req.session.flash;
       req.session.flash = undefined;

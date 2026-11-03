@@ -1,90 +1,86 @@
 <%- include('../partials/layout-start', { title: 'Dashboard', activeNav: 'dashboard' }) %>
+<div class="page" data-list-key="/dashboard">
+  <%- include('../partials/page-header', {
+    title: 'Dashboard',
+    subtitle: 'Today at ' + business.name,
+    actions: '<a href="/invoices/new" class="btn btn-primary"><i class="icon-plus"></i> New invoice</a>'
+  }) %>
 
-<div class="row g-3 mb-4">
-  <div class="col-6 col-md-4 col-lg">
-    <div class="stat-card">
-      <div class="stat-label">Today's Sales</div>
-      <div class="stat-value">₹<%= stats.todaySales.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div>
+  <div class="kpi-grid">
+    <a class="kpi" href="/invoices?from=<%= new Date().toISOString().slice(0,10) %>"><div class="kpi-label"><i class="icon-calendar"></i> Today's sales</div><div class="kpi-value"><%= inr(stats.todaySales) %></div></a>
+    <a class="kpi" href="/reports/sales"><div class="kpi-label"><i class="icon-trending-up"></i> Sales this month</div><div class="kpi-value"><%= inr(stats.monthSales) %></div><div class="kpi-sub">Net of sale returns</div></a>
+    <a class="kpi" href="/reports/receivables"><div class="kpi-label"><i class="icon-arrow-down-left"></i> To receive</div><div class="kpi-value text-success"><%= inr(stats.outstanding) %></div></a>
+    <a class="kpi" href="/reports/payables"><div class="kpi-label"><i class="icon-arrow-up-right"></i> To pay</div><div class="kpi-value text-danger"><%= inr(stats.toPay) %></div></a>
+    <a class="kpi" href="/reports/purchases"><div class="kpi-label"><i class="icon-shopping-cart"></i> Purchases this month</div><div class="kpi-value"><%= inr(stats.monthPurchases) %></div></a>
+    <a class="kpi" href="/products?stockStatus=low"><div class="kpi-label"><i class="icon-package"></i> Items</div><div class="kpi-value"><%= stats.totalItems %></div><div class="kpi-sub <%= stats.lowStock > 0 ? 'text-danger' : '' %>"><%= stats.lowStock %> at or below low-stock level</div></a>
+  </div>
+
+  <div class="panel mb-3">
+    <div class="panel-body tight">
+      <div class="quick-actions">
+        <a href="/invoices/new" class="btn btn-outline-primary"><i class="icon-file-text"></i> Sale invoice</a>
+        <a href="/payments/new?direction=IN" class="btn btn-outline-secondary"><i class="icon-hand-coins"></i> Payment in</a>
+        <a href="/purchases/new" class="btn btn-outline-secondary"><i class="icon-shopping-cart"></i> Purchase bill</a>
+        <a href="/payments/new?direction=OUT" class="btn btn-outline-secondary"><i class="icon-banknote"></i> Payment out</a>
+        <a href="/estimates/new" class="btn btn-outline-secondary"><i class="icon-file-pen-line"></i> Estimate</a>
+        <a href="/expenses/new" class="btn btn-outline-secondary"><i class="icon-wallet"></i> Expense</a>
+        <a href="/products/new" class="btn btn-outline-secondary"><i class="icon-package-plus"></i> Item</a>
+        <a href="/customers/new" class="btn btn-outline-secondary"><i class="icon-user-plus"></i> Party</a>
+      </div>
     </div>
   </div>
-  <div class="col-6 col-md-4 col-lg">
-    <div class="stat-card">
-      <div class="stat-label">Sales This Month <small>(net of returns)</small></div>
-      <div class="stat-value">₹<%= stats.monthSales.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div>
+
+  <div class="d-grid gap-3 dash-grid">
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Recent sales</h2>
+        <a href="/invoices" class="small">View all</a>
+      </div>
+      <div class="table-scroll">
+        <table class="table table-app">
+          <thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th class="num">Amount</th><th>Status</th></tr></thead>
+          <tbody>
+            <% if (recentInvoices.length === 0) { %>
+              <tr><td colspan="5"><div class="empty-state"><i class="icon-file-text"></i><div class="title">No sales yet</div><a href="/invoices/new" class="btn btn-sm btn-primary"><i class="icon-plus"></i> Create your first invoice</a></div></td></tr>
+            <% } %>
+            <% recentInvoices.forEach(function(inv) { %>
+              <tr>
+                <td><a href="/invoices/<%= inv.id %>" class="cell-main"><%= inv.invoiceNo %></a></td>
+                <td><div class="cell-truncate" title="<%= inv.customer.name %>"><%= inv.customer.name %></div></td>
+                <td class="nowrap"><%= fdate(inv.invoiceDate) %></td>
+                <td class="num"><%= inr(inv.total) %></td>
+                <td><span class="status-badge <%= paymentStatusClass(inv.paymentStatus) %>"><%= paymentStatusLabel(inv.paymentStatus) %></span></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
     </div>
-  </div>
-  <div class="col-6 col-md-4 col-lg">
-    <div class="stat-card">
-      <div class="stat-label"><a href="/reports/receivables" class="text-reset">To Receive</a></div>
-      <div class="stat-value text-success">₹<%= stats.outstanding.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div>
-    </div>
-  </div>
-  <div class="col-6 col-md-4 col-lg">
-    <div class="stat-card">
-      <div class="stat-label"><a href="/reports/payables" class="text-reset">To Pay</a></div>
-      <div class="stat-value text-danger">₹<%= stats.toPay.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div>
-    </div>
-  </div>
-  <div class="col-6 col-md-4 col-lg">
-    <div class="stat-card">
-      <div class="stat-label">Purchases This Month</div>
-      <div class="stat-value">₹<%= stats.monthPurchases.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div>
-    </div>
-  </div>
-  <div class="col-6 col-md-4 col-lg">
-    <div class="stat-card">
-      <div class="stat-label">Total Items</div>
-      <div class="stat-value"><%= stats.totalItems %></div>
-    </div>
-  </div>
-  <div class="col-6 col-md-4 col-lg">
-    <div class="stat-card">
-      <div class="stat-label"><a href="/products?stockStatus=low" class="text-reset">Low Stock</a></div>
-      <div class="stat-value <%= stats.lowStock > 0 ? 'text-danger' : '' %>"><%= stats.lowStock %></div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Low stock</h2>
+        <a href="/products?stockStatus=low" class="small">View all</a>
+      </div>
+      <% if (lowStockItems.length === 0) { %>
+        <div class="empty-state"><i class="icon-circle-check"></i>All items are above their low-stock level.</div>
+      <% } else { %>
+        <div class="table-scroll">
+        <table class="table table-app" style="table-layout:fixed">
+          <thead><tr><th>Item</th><th class="num" style="width:70px">Stock</th><th class="num" style="width:76px">Alert at</th></tr></thead>
+          <tbody>
+            <% lowStockItems.forEach(function(p) { %>
+              <tr>
+                <td><a href="/products/<%= p.id %>/edit" class="cell-truncate d-block" title="<%= p.name %>"><%= p.name %></a></td>
+                <td class="num <%= Number(p.currentStock) <= 0 ? 'text-danger' : 'text-warning' %>"><%= qty(p.currentStock) %></td>
+                <td class="num muted"><%= qty(p.minStock) %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+        </div>
+      <% } %>
     </div>
   </div>
 </div>
-
-<div class="d-flex gap-2 mb-4">
-  <a href="/invoices/new" class="btn btn-accent"><i class="icon-plus"></i> Add Sale</a>
-  <a href="/products/new" class="btn btn-outline-primary"><i class="icon-plus"></i> Add Item</a>
-  <a href="/purchases/new" class="btn btn-outline-primary"><i class="icon-plus"></i> Add Purchase</a>
-  <a href="/payments/new?direction=IN" class="btn btn-outline-success"><i class="icon-plus"></i> Payment In</a>
-  <a href="/customers/new" class="btn btn-outline-primary"><i class="icon-plus"></i> Add Party</a>
-</div>
-
-<div class="card">
-  <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
-    <h6 class="fw-bold mb-0">Recent Sales</h6>
-    <a href="/invoices" class="small">View all</a>
-  </div>
-  <div class="table-scroll">
-    <table class="table table-app mb-0">
-      <thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Amount</th><th>Payment Status</th></tr></thead>
-      <tbody>
-        <% if (recentInvoices.length === 0) { %>
-          <tr><td colspan="5">
-            <div class="empty-state">
-              <i class="icon-file-text"></i>
-              No sales yet. <a href="/invoices/new">Create your first invoice</a>.
-            </div>
-          </td></tr>
-        <% } %>
-        <% recentInvoices.forEach(function(inv) { %>
-          <tr>
-            <td><a href="/invoices/<%= inv.id %>" class="fw-semibold"><%= inv.invoiceNo %></a></td>
-            <td><%= inv.customer.name %></td>
-            <td><%= new Date(inv.invoiceDate).toLocaleDateString('en-IN') %></td>
-            <td>₹<%= Number(inv.total).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></td>
-            <td>
-              <% var cls = inv.paymentStatus === 'PAID' ? 'status-paid' : (inv.paymentStatus === 'PARTIALLY_PAID' ? 'status-partial' : 'status-unpaid'); %>
-              <span class="status-badge <%= cls %>"><%= inv.paymentStatus.replace('_',' ') %></span>
-            </td>
-          </tr>
-        <% }) %>
-      </tbody>
-    </table>
-  </div>
-</div>
-
 <%- include('../partials/layout-end') %>

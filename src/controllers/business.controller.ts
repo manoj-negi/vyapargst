@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma";
 import { INDIAN_STATES } from "../lib/indianStates";
 import { GSTIN_REGEX, PAN_REGEX, PHONE_REGEX } from "../lib/validators";
 import { copyStandardHsn } from "../services/hsn/copyStandardHsn";
+import { fieldErrorsFrom } from "../lib/viewHelpers";
 
 const businessSchema = z.object({
   name: z.string().trim().min(1, "Business name is required"),
@@ -80,6 +81,7 @@ export async function saveBusinessSetup(req: Request, res: Response) {
   const parsed = businessSchema.safeParse(req.body);
 
   if (!parsed.success) {
+    res.locals.fieldErrors = fieldErrorsFrom(parsed.error);
     const business = await prisma.business.findFirst({ where: { ownerId: req.session.userId } });
     return res.status(422).render("business/setup", {
       title: "Business Profile",
@@ -137,5 +139,6 @@ export async function saveBusinessSetup(req: Request, res: Response) {
   }
 
   req.session.businessId = business.id;
-  res.redirect("/dashboard");
+  req.session.flash = { type: "success", message: existing ? "Business profile saved. New documents will use these details." : "Business created." };
+  res.redirect(existing ? "/business/setup" : "/dashboard");
 }

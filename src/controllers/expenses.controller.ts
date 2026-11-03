@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../middleware/errorHandler";
+import { fieldErrorsFrom } from "../lib/viewHelpers";
 import { cancelExpense, createExpense } from "../services/expenses/expenseService";
 
 const DEFAULT_CATEGORIES = ["Rent", "Salary", "Electricity", "Transport", "Office Supplies", "Repairs", "Telephone & Internet", "Miscellaneous"];
@@ -59,7 +60,10 @@ export async function showNewExpense(_req: Request, res: Response) {
 
 export async function createExpenseHandler(req: Request, res: Response) {
   const parsed = expenseSchema.safeParse(req.body);
-  if (!parsed.success) return renderForm(res, req.body, parsed.error.errors.map((e) => e.message), 422);
+  if (!parsed.success) {
+    res.locals.fieldErrors = fieldErrorsFrom(parsed.error);
+    return renderForm(res, req.body, parsed.error.errors.map((e) => e.message), 422);
+  }
   try {
     const { expense, duplicate } = await createExpense(
       { business: res.locals.business, userId: req.session.userId },

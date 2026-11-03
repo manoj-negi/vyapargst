@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { prisma } from "../../lib/prisma";
 import { requireBusiness } from "../../middleware/auth";
+import { quickCreateProduct } from "../../controllers/products.controller";
 
 export const productsApiRouter = Router();
 
@@ -47,3 +48,5 @@ productsApiRouter.get("/api/products/search", async (req, res) => {
     })),
   });
 });
+
+productsApiRouter.post("/api/products", quickCreateProduct);

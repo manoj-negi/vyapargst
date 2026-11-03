@@ -26,9 +26,10 @@ export async function showDashboard(req: Request, res: Response) {
     partyBalances(business.id),
   ]);
 
-  const lowStockCount = products.filter(
+  const lowStock = products.filter(
     (p) => !p.isService && toDecimal(p.currentStock).lessThanOrEqualTo(toDecimal(p.minStock))
-  ).length;
+  );
+  const lowStockCount = lowStock.length;
   const balanceList = [...balances.values()];
 
   res.render("dashboard/index", {
@@ -45,5 +46,9 @@ export async function showDashboard(req: Request, res: Response) {
       lowStock: lowStockCount,
     },
     recentInvoices,
+    lowStockItems: lowStock
+      .sort((a, b) => toDecimal(a.currentStock).comparedTo(toDecimal(b.currentStock)))
+      .slice(0, 6)
+      .map((p) => ({ id: p.id, name: p.name, currentStock: p.currentStock, minStock: p.minStock })),
   });
 }

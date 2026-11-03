@@ -10,6 +10,8 @@ import { cancelDocument, saveDocument, type ActionContext, type DocumentInput } 
 import { buildInvoiceViewModel } from "../services/invoice/invoiceView";
 import { renderInvoicePdf } from "../services/invoice/pdf";
 import { createVoucher } from "../services/payments/paymentService";
+import { fieldErrorsFrom } from "../lib/viewHelpers";
+import { loadFormOptions } from "./products.controller";
 
 const blankToUndefined = (v: unknown) => (v === "" || v === null ? undefined : v);
 const optionalDate = z.preprocess(blankToUndefined, z.coerce.date().optional());
@@ -114,6 +116,7 @@ async function renderForm(req: Request, res: Response, config: DocTypeConfig, op
     errors: opts.errors ?? null,
     clientToken: (req.body && typeof req.body.clientToken === "string" && req.body.clientToken) || crypto.randomUUID(),
     taxRates: await prisma.taxMaster.findMany({ where: { businessId: business.id, isActive: true }, orderBy: { rate: "asc" } }),
+    unitOptions: (await loadFormOptions(business.id)).units,
   });
 }
 
@@ -238,14 +241,17 @@ export function documentController(docType: DocType) {
 
   async function create(req: Request, res: Response) {
     const parsed = documentSchema.safeParse(req.body);
-    if (!parsed.success) return rerenderWithError(req, res, config, parsed.error.errors.map((e) => e.message));
+    if (!parsed.success) {
+      res.locals.fieldErrors = fieldErrorsFrom(parsed.error);
+      return rerenderWithError(req, res, config, parsed.error.errors.map((e) => (e.path[0] === "items" && typeof e.path[1] === "number" ? `Line ${e.path[1] + 1}: ${e.message}` : e.message)));
+    }
 
     try {
       const { document, duplicate } = await saveDocument(ctxFrom(req, res), docType, toInput(parsed.data, config));
       req.session.flash = duplicate
         ? { type: "info", message: `${document.invoiceNo} was already saved — showing it instead of creating a duplicate.` }
         : { type: "success", message: `${config.label} ${document.invoiceNo} saved.` };
-      res.redirect(`${config.basePath}/${document.id}`);
+      res.redirect(`${config.basePath}/${document.id}${req.body.after === "print" ? "?print=1" : ""}`);
     } catch (err) {
       if (err instanceof AppError && err.status < 500 && err.status !== 404) return rerenderWithError(req, res, config, [err.message]);
       throw err;
@@ -282,14 +288,17 @@ export function documentController(docType: DocType) {
 
   async function update(req: Request, res: Response) {
     const parsed = documentSchema.safeParse(req.body);
-    if (!parsed.success) return rerenderWithError(req, res, config, parsed.error.errors.map((e) => e.message), req.params.id);
+    if (!parsed.success) {
+      res.locals.fieldErrors = fieldErrorsFrom(parsed.error);
+      return rerenderWithError(req, res, config, parsed.error.errors.map((e) => (e.path[0] === "items" && typeof e.path[1] === "number" ? `Line ${e.path[1] + 1}: ${e.message}` : e.message)), req.params.id);
+    }
 
     try {
       const input = toInput(parsed.data, config);
       input.paidNowAmount = 0; // payments on an existing document go through Payment In/Out
       const { document } = await saveDocument(ctxFrom(req, res), docType, input, req.params.id);
       req.session.flash = { type: "success", message: `${config.label} ${document.invoiceNo} updated.` };
-      res.redirect(`${config.basePath}/${document.id}`);
+      res.redirect(`${config.basePath}/${document.id}${req.body.after === "print" ? "?print=1" : ""}`);
     } catch (err) {
       if (err instanceof AppError && err.status < 500 && err.status !== 404) return rerenderWithError(req, res, config, [err.message], req.params.id);
       throw err;

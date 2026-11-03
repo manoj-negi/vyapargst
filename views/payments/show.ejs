@@ -1,48 +1,36 @@
 <%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
-<% function inr(n) { return '₹' + Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}); } %>
-
-<div class="card p-4" style="max-width: 760px;">
-  <div class="d-flex justify-content-between align-items-start">
-    <div>
-      <h5 class="fw-bold mb-1"><%= title %></h5>
-      <% if (voucher.status === 'CANCELLED') { %><span class="status-badge text-bg-secondary">CANCELLED</span> <span class="small text-muted"><%= voucher.cancelReason || '' %></span><% } %>
+<% var cancelled = voucher.status === 'CANCELLED'; %>
+<div class="page page-narrow">
+  <%- include('../partials/page-header', {
+    title: title,
+    badge: cancelled ? '<span class="status-badge status-cancelled">Cancelled</span>' : '<span class="status-badge ' + (voucher.direction === 'IN' ? 'status-paid' : 'status-unpaid') + '">' + (voucher.direction === 'IN' ? 'Received' : 'Paid') + '</span>',
+    subtitle: (voucher.party ? voucher.party.name + ' · ' : '') + fdate(voucher.date) + ' · ' + inr(voucher.amount),
+    back: { href: '/payments?direction=' + voucher.direction, label: 'Payments', key: '/payments' },
+    actions: cancelled ? null : '<form method="POST" action="/payments/' + voucher.id + '/cancel" class="m-0" data-confirm="The payment stays on record as cancelled, and the bills it settled become unpaid again by these amounts." data-confirm-title="Cancel ' + voucher.voucherNo + '?" data-confirm-label="Cancel payment" data-confirm-reason="reason"><button class="btn btn-outline-danger"><i class="icon-ban"></i> Cancel payment</button></form>'
+  }) %>
+  <% if (cancelled) { %><div class="alert alert-secondary"><strong>Cancelled</strong> <%= voucher.cancelledAt ? 'on ' + fdate(voucher.cancelledAt) : '' %><%= voucher.cancelReason ? ' — ' + voucher.cancelReason : '' %>.</div><% } %>
+  <div class="panel">
+    <div class="panel-body">
+      <dl class="dl-grid">
+        <dt>Party</dt><dd><% if (voucher.party) { %><a href="/customers/<%= voucher.party.id %>"><%= voucher.party.name %></a><% } else { %>—<% } %></dd>
+        <dt>Date</dt><dd><%= fdate(voucher.date) %></dd>
+        <dt>Amount</dt><dd class="fw-semibold num"><%= inr(voucher.amount) %></dd>
+        <dt>Mode</dt><dd><%= modeLabel(voucher.mode) %></dd>
+        <% if (voucher.reference) { %><dt>Reference</dt><dd><%= voucher.reference %></dd><% } %>
+        <% if (voucher.note) { %><dt>Note</dt><dd><%= voucher.note %></dd><% } %>
+      </dl>
     </div>
-    <% if (voucher.status === 'ACTIVE') { %>
-      <button class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#cancelModal">Cancel Payment</button>
-    <% } %>
   </div>
-  <dl class="row mt-3 mb-0 small">
-    <dt class="col-4">Party</dt><dd class="col-8"><% if (voucher.party) { %><a href="/customers/<%= voucher.party.id %>"><%= voucher.party.name %></a><% } else { %>-<% } %></dd>
-    <dt class="col-4">Date</dt><dd class="col-8"><%= new Date(voucher.date).toLocaleDateString('en-IN') %></dd>
-    <dt class="col-4">Amount</dt><dd class="col-8 fw-semibold"><%= inr(voucher.amount) %></dd>
-    <dt class="col-4">Mode</dt><dd class="col-8"><%= voucher.mode.replace('_',' ') %></dd>
-    <% if (voucher.reference) { %><dt class="col-4">Reference</dt><dd class="col-8"><%= voucher.reference %></dd><% } %>
-    <% if (voucher.note) { %><dt class="col-4">Note</dt><dd class="col-8"><%= voucher.note %></dd><% } %>
-  </dl>
-  <h6 class="fw-semibold mt-3">Settled against</h6>
-  <table class="table table-app small mb-1">
-    <thead><tr><th>Document</th><th class="text-end">Amount</th></tr></thead>
-    <tbody>
-      <% allocations.forEach(function(a) { %><tr><td><a href="<%= a.basePath %>/<%= a.document.id %>"><%= a.label %> <%= a.document.invoiceNo %></a></td><td class="text-end"><%= inr(a.amount) %></td></tr><% }) %>
-      <% if (unallocated > 0.004) { %><tr><td>Advance on party account</td><td class="text-end"><%= inr(unallocated) %></td></tr><% } %>
-    </tbody>
-  </table>
-  <a href="/payments?direction=<%= voucher.direction %>" class="btn btn-outline-secondary btn-sm mt-2 align-self-start">Back</a>
+  <div class="panel">
+    <div class="panel-header"><h2 class="panel-title">Settled against</h2></div>
+    <table class="table table-app">
+      <thead><tr><th>Document</th><th class="num" style="width:160px">Amount</th></tr></thead>
+      <tbody>
+        <% allocations.forEach(function(a) { %><tr><td><a href="<%= a.basePath %>/<%= a.document.id %>" class="cell-main"><%= a.document.invoiceNo %></a> <span class="cell-sub"><%= a.label %></span></td><td class="num"><%= inr(a.amount) %></td></tr><% }) %>
+        <% if (unallocated > 0.004) { %><tr><td>Advance on party account</td><td class="num"><%= inr(unallocated) %></td></tr><% } %>
+        <% if (!allocations.length && unallocated <= 0.004) { %><tr><td colspan="2" class="muted">Nothing allocated.</td></tr><% } %>
+      </tbody>
+    </table>
+  </div>
 </div>
-
-<% if (voucher.status === 'ACTIVE') { %>
-<div class="modal fade" id="cancelModal" tabindex="-1">
-  <div class="modal-dialog"><div class="modal-content">
-    <form method="POST" action="/payments/<%= voucher.id %>/cancel" onsubmit="this.querySelector('[type=submit]').disabled=true">
-      <div class="modal-header"><h6 class="modal-title fw-bold">Cancel <%= voucher.voucherNo %>?</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-      <div class="modal-body small">
-        <p>The payment stays on record as cancelled. The documents it settled become unpaid again by these amounts.</p>
-        <label class="form-label fw-semibold">Reason</label>
-        <input type="text" name="reason" class="form-control" maxlength="200" required>
-      </div>
-      <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep</button><button type="submit" class="btn btn-danger">Cancel Payment</button></div>
-    </form>
-  </div></div>
-</div>
-<% } %>
 <%- include('../partials/layout-end') %>

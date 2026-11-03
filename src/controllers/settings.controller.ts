@@ -5,6 +5,7 @@ import { AppError } from "../middleware/errorHandler";
 import { env } from "../config/env";
 import { MAX_DOCUMENT_NUMBER_LENGTH, sampleDocumentNumber } from "../services/invoice/numbering";
 import { writeAudit } from "../services/audit/audit";
+import { fieldErrorsFrom } from "../lib/viewHelpers";
 import { createBackup, listBackups, verifyBackup } from "../services/backup/backup";
 
 const taxSchema = z.object({
@@ -24,7 +25,16 @@ export async function listTaxMaster(req: Request, res: Response) {
 
 export async function createTaxMaster(req: Request, res: Response) {
   const business = res.locals.business;
-  const parsed = taxSchema.parse(req.body);
+  const result = taxSchema.safeParse(req.body);
+  if (!result.success) {
+    req.session.flash = { type: "danger", message: result.error.errors.map((e) => e.message).join("; ") };
+    return res.redirect("/settings/tax-master");
+  }
+  const parsed = result.data;
+  if (await prisma.taxMaster.findFirst({ where: { businessId: business.id, rate: parsed.rate } })) {
+    req.session.flash = { type: "danger", message: `A ${parsed.rate}% tax rate already exists.` };
+    return res.redirect("/settings/tax-master");
+  }
   const half = parsed.rate / 2;
 
   await prisma.taxMaster.create({
@@ -116,7 +126,12 @@ export async function listHsnMaster(req: Request, res: Response) {
 
 export async function createHsnMaster(req: Request, res: Response) {
   const business = res.locals.business;
-  const parsed = hsnSchema.parse(req.body);
+  const result = hsnSchema.safeParse(req.body);
+  if (!result.success) {
+    req.session.flash = { type: "danger", message: result.error.errors.map((e) => e.message).join("; ") };
+    return res.redirect(hsnListUrl(req.body));
+  }
+  const parsed = result.data;
 
   await prisma.hSNMaster.create({
     data: {
@@ -135,7 +150,12 @@ export async function createHsnMaster(req: Request, res: Response) {
 export async function updateHsnMaster(req: Request, res: Response) {
   const business = res.locals.business;
   const hsn = await findOwnHsn(business.id, req.params.id);
-  const parsed = hsnSchema.parse(req.body);
+  const result = hsnSchema.safeParse(req.body);
+  if (!result.success) {
+    req.session.flash = { type: "danger", message: result.error.errors.map((e) => e.message).join("; ") };
+    return res.redirect(hsnListUrl(req.body));
+  }
+  const parsed = result.data;
 
   await prisma.hSNMaster.update({
     where: { id: hsn.id },
@@ -200,6 +220,7 @@ const documentSettingsSchema = z
       if (sample.length > MAX_DOCUMENT_NUMBER_LENGTH) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
+          path: [key],
           message: `Numbers like "${sample}" are ${sample.length} characters; GST allows at most ${MAX_DOCUMENT_NUMBER_LENGTH}. Use a shorter prefix.`,
         });
       }
@@ -217,6 +238,7 @@ export async function saveDocumentSettings(req: Request, res: Response) {
   const business = res.locals.business;
   const parsed = documentSettingsSchema.safeParse(req.body);
   if (!parsed.success) {
+    res.locals.fieldErrors = fieldErrorsFrom(parsed.error);
     const sequences = await prisma.invoiceSequence.findMany({ where: { businessId: business.id } });
     return res.status(422).render("settings/documents", {
       title: "Numbering & Billing",

@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../middleware/errorHandler";
+import { fieldErrorsFrom } from "../lib/viewHelpers";
 import { cancelVoucher, createVoucher } from "../services/payments/paymentService";
 import { DOC_TYPES } from "../services/documents/docTypes";
 
@@ -89,7 +90,10 @@ export async function showNewPayment(req: Request, res: Response) {
 
 export async function createPayment(req: Request, res: Response) {
   const parsed = voucherSchema.safeParse(req.body);
-  if (!parsed.success) return renderVoucherForm(req, res, req.body, parsed.error.errors.map((e) => e.message), 422);
+  if (!parsed.success) {
+    res.locals.fieldErrors = fieldErrorsFrom(parsed.error);
+    return renderVoucherForm(req, res, req.body, parsed.error.errors.map((e) => e.message), 422);
+  }
   const data = parsed.data;
 
   const allocations =

@@ -1,63 +1,66 @@
 <%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
-<% function inr(n) { return '₹' + Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}); } %>
+<% var anyFilter = filters.from || filters.to || filters.partyId || filters.status; %>
+<div class="page" data-list-key="/payments">
+  <%- include('../partials/page-header', {
+    title: title,
+    subtitle: 'Each payment is counted once here and in the Cash & Bank book; sales and purchases are counted on their invoices.',
+    actions: '<a href="/payments/new?direction=OUT" class="btn btn-outline-secondary"><i class="icon-banknote"></i> Payment out</a><a href="/payments/new?direction=IN" class="btn btn-primary"><i class="icon-hand-coins"></i> Payment in</a>'
+  }) %>
 
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-  <h5 class="fw-bold mb-0"><%= title %></h5>
-  <div class="d-flex gap-2">
-    <a href="/payments/new?direction=IN" class="btn btn-accent"><i class="icon-plus"></i> Payment In</a>
-    <a href="/payments/new?direction=OUT" class="btn btn-outline-danger"><i class="icon-plus"></i> Payment Out</a>
+  <div class="kpi-grid">
+    <div class="kpi"><div class="kpi-label">Received (in list)</div><div class="kpi-value text-success"><%= inr(totals.in) %></div></div>
+    <div class="kpi"><div class="kpi-label">Paid (in list)</div><div class="kpi-value text-danger"><%= inr(totals.out) %></div></div>
   </div>
-</div>
 
-<div class="row g-3 mb-3">
-  <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-label">Received (in list)</div><div class="stat-value text-success"><%= inr(totals.in) %></div></div></div>
-  <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-label">Paid (in list)</div><div class="stat-value text-danger"><%= inr(totals.out) %></div></div></div>
-</div>
-
-<div class="card p-3 mb-3">
-  <form method="GET" action="/payments" class="row g-2 align-items-end">
-    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">Type</label>
-      <select name="direction" class="form-select form-select-sm">
-        <option value="">All</option>
-        <option value="IN" <%= filters.direction === 'IN' ? 'selected' : '' %>>Payment In</option>
-        <option value="OUT" <%= filters.direction === 'OUT' ? 'selected' : '' %>>Payment Out</option>
-      </select></div>
-    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">From</label><input type="date" name="from" class="form-control form-control-sm" value="<%= filters.from %>"></div>
-    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">To</label><input type="date" name="to" class="form-control form-control-sm" value="<%= filters.to %>"></div>
-    <div class="col-md-3"><label class="form-label small fw-semibold mb-1">Party</label>
-      <select name="partyId" class="form-select form-select-sm"><option value="">All</option>
-        <% parties.forEach(function(p) { %><option value="<%= p.id %>" <%= filters.partyId === p.id ? 'selected' : '' %>><%= p.name %></option><% }) %>
-      </select></div>
-    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">Status</label>
-      <select name="status" class="form-select form-select-sm">
-        <option value="">Active</option>
-        <option value="CANCELLED" <%= filters.status === 'CANCELLED' ? 'selected' : '' %>>Cancelled</option>
-        <option value="ALL" <%= filters.status === 'ALL' ? 'selected' : '' %>>All</option>
-      </select></div>
-    <div class="col-md-1"><button class="btn btn-sm btn-primary-app w-100">Filter</button></div>
-  </form>
-</div>
-
-<div class="card">
-  <div class="table-scroll">
-    <table class="table table-app mb-0">
-      <thead><tr><th>Date</th><th>Number</th><th>Type</th><th>Party</th><th>Mode</th><th>Settled</th><th class="text-end">Amount</th><th></th></tr></thead>
-      <tbody>
-        <% if (vouchers.length === 0) { %><tr><td colspan="8"><div class="empty-state"><i class="icon-wallet"></i>No payments found.</div></td></tr><% } %>
-        <% vouchers.forEach(function(v) { %>
-          <tr class="<%= v.status === 'CANCELLED' ? 'text-muted' : '' %>">
-            <td><%= new Date(v.date).toLocaleDateString('en-IN') %></td>
-            <td><a href="/payments/<%= v.id %>" class="fw-semibold"><%= v.voucherNo %></a><%= v.status === 'CANCELLED' ? ' (cancelled)' : '' %></td>
-            <td><%= v.direction === 'IN' ? 'In' : 'Out' %></td>
-            <td><%= v.party ? v.party.name : '-' %></td>
-            <td><%= v.mode.replace('_',' ') %></td>
-            <td class="small"><%= v.allocations.map(function(a) { return a.document.invoiceNo; }).join(', ') || 'Advance' %></td>
-            <td class="text-end <%= v.direction === 'IN' ? 'text-success' : 'text-danger' %>"><%= inr(v.amount) %></td>
-            <td><a href="/payments/<%= v.id %>" class="btn btn-sm btn-outline-secondary">View</a></td>
-          </tr>
-        <% }) %>
-      </tbody>
-    </table>
+  <div class="panel">
+    <form method="GET" action="/payments" class="filter-bar" role="search">
+      <div class="chips align-self-end me-2">
+        <a class="chip <%= !filters.direction ? 'active' : '' %>" href="/payments">All</a>
+        <a class="chip <%= filters.direction === 'IN' ? 'active' : '' %>" href="/payments?direction=IN">In</a>
+        <a class="chip <%= filters.direction === 'OUT' ? 'active' : '' %>" href="/payments?direction=OUT">Out</a>
+      </div>
+      <input type="hidden" name="direction" value="<%= filters.direction %>">
+      <div class="f f-select-lg"><label class="form-label" for="pp">Party</label>
+        <select id="pp" name="partyId" class="form-select form-select-sm"><option value="">All</option>
+          <% parties.forEach(function(p) { %><option value="<%= p.id %>" <%= filters.partyId === p.id ? 'selected' : '' %>><%= p.name %></option><% }) %>
+        </select></div>
+      <div class="f f-date"><label class="form-label" for="pf">From</label><input type="date" id="pf" name="from" class="form-control form-control-sm" value="<%= filters.from %>"></div>
+      <div class="f f-date"><label class="form-label" for="pt">To</label><input type="date" id="pt" name="to" class="form-control form-control-sm" value="<%= filters.to %>"></div>
+      <div class="f f-select"><label class="form-label" for="ps">Show</label>
+        <select id="ps" name="status" class="form-select form-select-sm">
+          <option value="">Active</option>
+          <option value="CANCELLED" <%= filters.status === 'CANCELLED' ? 'selected' : '' %>>Cancelled</option>
+          <option value="ALL" <%= filters.status === 'ALL' ? 'selected' : '' %>>All</option>
+        </select></div>
+      <div class="f-actions">
+        <% if (anyFilter) { %><a href="/payments<%= filters.direction ? '?direction=' + filters.direction : '' %>" class="btn btn-sm btn-outline-secondary">Clear</a><% } %>
+        <button class="btn btn-sm btn-primary"><i class="icon-filter"></i> Apply</button>
+      </div>
+    </form>
+    <div class="table-scroll sticky">
+      <table class="table table-app" data-sortable data-page-size="50">
+        <thead><tr>
+          <th data-sort="date" style="width:110px">Date</th><th data-sort="text" style="width:130px">Number</th><th style="width:70px">Type</th>
+          <th data-sort="text">Party</th><th style="width:90px">Mode</th><th>Settled against</th>
+          <th data-sort="num" class="num" style="width:130px">Amount</th><th style="width:70px"></th>
+        </tr></thead>
+        <tbody>
+          <% if (vouchers.length === 0) { %><tr data-static><td colspan="8"><div class="empty-state"><i class="icon-wallet"></i><div class="title">No payments found</div><% if (anyFilter) { %><a href="/payments">Clear filters</a><% } %></div></td></tr><% } %>
+          <% vouchers.forEach(function(v) { var cancelled = v.status === 'CANCELLED'; %>
+            <tr class="<%= cancelled ? 'row-muted' : '' %>">
+              <td class="nowrap" data-sort-value="<%= new Date(v.date).toISOString() %>"><%= fdate(v.date) %></td>
+              <td><a href="/payments/<%= v.id %>" class="cell-main"><%= v.voucherNo %></a><% if (cancelled) { %><div class="cell-sub">Cancelled</div><% } %></td>
+              <td><span class="status-badge <%= v.direction === 'IN' ? 'status-paid' : 'status-unpaid' %>"><%= v.direction === 'IN' ? 'In' : 'Out' %></span></td>
+              <td><div class="cell-truncate" title="<%= v.party ? v.party.name : '' %>"><%= v.party ? v.party.name : '—' %></div></td>
+              <td><%= modeLabel(v.mode) %></td>
+              <td><div class="cell-truncate small" title="<%= v.allocations.map(function(a) { return a.document.invoiceNo; }).join(', ') %>"><%= v.allocations.map(function(a) { return a.document.invoiceNo; }).join(', ') || 'Advance' %></div></td>
+              <td class="num fw-semibold <%= cancelled ? '' : (v.direction === 'IN' ? 'text-success' : 'text-danger') %>"><%= inr(v.amount) %></td>
+              <td class="text-end"><a href="/payments/<%= v.id %>" class="btn btn-sm btn-outline-secondary">Open</a></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 <%- include('../partials/layout-end') %>

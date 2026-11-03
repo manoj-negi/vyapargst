@@ -1,12 +1,35 @@
-<header class="topbar">
-  <button class="topbar-menu-btn" id="mobileMenuToggle" type="button" aria-label="Open menu">
+<header class="topbar no-print">
+  <button class="topbar-menu-btn" id="mobileMenuToggle" type="button" aria-label="Open menu" aria-controls="sidebar">
     <i class="icon-menu"></i>
   </button>
-  <h1 class="topbar-title"><%= pageTitle %></h1>
-  <div class="topbar-user">
-    <span class="topbar-user-name"><i class="icon-user"></i> <%= typeof userName !== 'undefined' ? userName : '' %></span>
-    <form action="/logout" method="POST" class="m-0">
-      <button type="submit" class="btn btn-sm btn-outline-danger"><i class="icon-log-out"></i> Logout</button>
-    </form>
+  <%
+    var today = new Date();
+    var fyStart = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
+  %>
+  <div class="topbar-context">
+    <%= today.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }) %>
+    <span class="mx-1">·</span> FY <strong><%= fyStart %>-<%= String((fyStart + 1) % 100).padStart(2, '0') %></strong>
+  </div>
+  <div class="topbar-actions">
+    <% if (typeof business !== 'undefined' && business) { %>
+    <div class="dropdown">
+      <button class="btn btn-primary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+        <i class="icon-plus"></i><span class="label">Create</span>
+      </button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><h6 class="dropdown-header">Sale</h6></li>
+        <li><a class="dropdown-item" href="/invoices/new"><i class="icon-file-text"></i> Sale Invoice <kbd>Alt+I</kbd></a></li>
+        <li><a class="dropdown-item" href="/estimates/new"><i class="icon-file-pen-line"></i> Estimate</a></li>
+        <li><a class="dropdown-item" href="/payments/new?direction=IN"><i class="icon-hand-coins"></i> Payment In <kbd>Alt+R</kbd></a></li>
+        <li><h6 class="dropdown-header">Purchase</h6></li>
+        <li><a class="dropdown-item" href="/purchases/new"><i class="icon-shopping-cart"></i> Purchase Bill</a></li>
+        <li><a class="dropdown-item" href="/payments/new?direction=OUT"><i class="icon-banknote"></i> Payment Out</a></li>
+        <li><a class="dropdown-item" href="/expenses/new"><i class="icon-wallet"></i> Expense</a></li>
+        <li><h6 class="dropdown-header">Masters</h6></li>
+        <li><a class="dropdown-item" href="/products/new"><i class="icon-package"></i> Item</a></li>
+        <li><a class="dropdown-item" href="/customers/new"><i class="icon-user-plus"></i> Party</a></li>
+      </ul>
+    </div>
+    <% } %>
   </div>
 </header>
