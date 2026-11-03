@@ -5,11 +5,19 @@ import puppeteer from "puppeteer";
 
 let browserPromise: ReturnType<typeof puppeteer.launch> | null = null;
 
-function getBrowser() {
-  if (!browserPromise) {
-    browserPromise = puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+async function getBrowser() {
+  if (browserPromise) {
+    const browser = await browserPromise.catch(() => null);
+    if (browser?.connected) return browser;
+    browserPromise = null;
   }
-  return browserPromise;
+  const launching = puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+  browserPromise = launching;
+  // Chromium can die (crash, OS sleep, killed process); drop the cached instance so the next call relaunches.
+  launching
+    .then((browser) => browser.once("disconnected", () => { if (browserPromise === launching) browserPromise = null; }))
+    .catch(() => { if (browserPromise === launching) browserPromise = null; });
+  return launching;
 }
 
 /**
