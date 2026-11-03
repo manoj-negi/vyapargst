@@ -190,6 +190,18 @@
       <div class="card p-3 mb-3">
         <div class="stat-label text-muted small">Current Stock</div>
         <div class="stat-value fs-3 fw-bold"><%= Number(product.currentStock) %></div>
+        <% if (!product.isService) { %>
+        <form method="POST" action="/products/<%= product.id %>/adjust-stock" class="mt-3 border-top pt-3" onsubmit="this.querySelector('button').disabled=true">
+          <div class="small fw-semibold mb-2">Adjust stock</div>
+          <div class="d-flex gap-2 mb-2">
+            <select name="direction" class="form-select form-select-sm" style="max-width:110px"><option value="ADD">Add</option><option value="REDUCE">Reduce</option></select>
+            <input type="number" name="quantity" class="form-control form-control-sm" min="0.01" step="0.01" placeholder="Qty" required>
+            <input type="date" name="date" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>">
+          </div>
+          <input type="text" name="reason" class="form-control form-control-sm mb-2" maxlength="200" placeholder="Reason (damaged, physical count, gift…)" required>
+          <button class="btn btn-sm btn-outline-primary w-100">Save Adjustment</button>
+        </form>
+        <% } %>
       </div>
       <div class="card p-3">
         <h6 class="fw-bold small text-uppercase text-muted mb-3">Transaction History</h6>
@@ -199,8 +211,9 @@
           <% stockTransactions.forEach(function(t) { %>
             <div class="d-flex justify-content-between border-bottom py-2 small">
               <div>
-                <div class="fw-semibold"><%= t.type %><%= t.referenceInvoice ? ' · ' + t.referenceInvoice.invoiceNo : '' %></div>
+                <div class="fw-semibold"><%= t.type.replace('_', ' ') %><%= t.referenceInvoice ? ' · ' + t.referenceInvoice.invoiceNo : '' %></div>
                 <div class="text-muted"><%= new Date(t.date).toLocaleDateString('en-IN') %><%= t.referenceInvoice ? ' · ' + t.referenceInvoice.customer.name : '' %></div>
+                <% if (t.note) { %><div class="text-muted fst-italic"><%= t.note %></div><% } %>
               </div>
               <div class="text-end">
                 <div class="<%= Number(t.quantity) < 0 ? 'text-danger' : 'text-success' %>"><%= Number(t.quantity) > 0 ? '+' : '' %><%= Number(t.quantity) %></div>

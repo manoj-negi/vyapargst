@@ -4,7 +4,7 @@ import { requireBusiness } from "../../middleware/auth";
 
 export const productsApiRouter = Router();
 
-productsApiRouter.use(requireBusiness);
+productsApiRouter.use("/api", requireBusiness);
 
 /** Item-name autocomplete used by the Sale Invoice line-item table. */
 productsApiRouter.get("/api/products/search", async (req, res) => {
@@ -37,6 +37,9 @@ productsApiRouter.get("/api/products/search", async (req, res) => {
       unitName: p.unit?.name || "",
       salePrice: p.salePrice,
       priceType: p.priceType,
+      purchasePrice: p.purchasePrice,
+      purchasePriceType: p.purchasePriceType,
+      isService: p.isService,
       gstRate: p.tax ? Number(p.tax.rate) : 0,
       defaultDiscount: p.defaultDiscount,
       defaultDiscountType: p.defaultDiscountType,

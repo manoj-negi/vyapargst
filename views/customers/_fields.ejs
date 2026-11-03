@@ -1,11 +1,23 @@
 <%# Shared by the Add/Edit Customer page and the New Customer popup on the Sale Invoice form. %>
+<% var ob = customer && customer.openingBalance !== undefined && customer.openingBalance !== null ? Number(customer.openingBalance) : 0; %>
 <div class="row g-3">
+  <% if (typeof quick === 'undefined' || !quick) { %>
   <div class="col-md-6">
-    <label class="form-label small fw-semibold">Customer Name *</label>
+    <label class="form-label small fw-semibold">Party Type</label>
+    <select name="partyType" class="form-select">
+      <option value="CUSTOMER" <%= (!customer || !customer.partyType || customer.partyType === 'CUSTOMER') ? 'selected' : '' %>>Customer</option>
+      <option value="SUPPLIER" <%= (customer && customer.partyType === 'SUPPLIER') ? 'selected' : '' %>>Supplier</option>
+      <option value="BOTH" <%= (customer && customer.partyType === 'BOTH') ? 'selected' : '' %>>Customer &amp; Supplier</option>
+    </select>
+  </div>
+  <div class="col-md-6"></div>
+  <% } %>
+  <div class="col-md-6">
+    <label class="form-label small fw-semibold">Name *</label>
     <input type="text" name="name" class="form-control" required value="<%= customer ? customer.name || '' : '' %>">
   </div>
   <div class="col-md-6">
-    <label class="form-label small fw-semibold">Customer Type</label>
+    <label class="form-label small fw-semibold">GST Type</label>
     <select name="customerType" class="form-select">
       <option value="CONSUMER" <%= (!customer || customer.customerType === 'CONSUMER') ? 'selected' : '' %>>Consumer</option>
       <option value="REGISTERED" <%= (customer && customer.customerType === 'REGISTERED') ? 'selected' : '' %>>Registered</option>
@@ -58,3 +70,22 @@
     <input type="text" name="pincode" class="form-control" maxlength="6" value="<%= customer ? customer.pincode || '' : '' %>">
   </div>
 </div>
+<% if (typeof quick === 'undefined' || !quick) { %>
+<div class="row g-3 mt-1">
+  <div class="col-md-4">
+    <label class="form-label small fw-semibold">Opening Balance (₹)</label>
+    <input type="number" name="openingBalanceAmount" class="form-control" min="0" step="0.01" value="<%= Math.abs(ob) %>">
+  </div>
+  <div class="col-md-4">
+    <label class="form-label small fw-semibold">Opening Balance Is</label>
+    <select name="openingBalanceSide" class="form-select">
+      <option value="RECEIVE" <%= ob >= 0 ? 'selected' : '' %>>To Receive (party owes you)</option>
+      <option value="PAY" <%= ob < 0 ? 'selected' : '' %>>To Pay (you owe party)</option>
+    </select>
+  </div>
+  <div class="col-md-4">
+    <label class="form-label small fw-semibold">As Of Date</label>
+    <input type="date" name="openingBalanceDate" class="form-control" value="<%= customer && customer.openingBalanceDate ? new Date(customer.openingBalanceDate).toISOString().slice(0,10) : '' %>">
+  </div>
+</div>
+<% } %>

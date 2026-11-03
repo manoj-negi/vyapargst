@@ -1,4 +1,10 @@
-<%- include('../partials/layout-start', { title: invoice ? 'Edit Invoice ' + invoice.invoiceNo : 'Create Sale Invoice', activeNav: 'invoices' }) %>
+<%- include('../partials/layout-start', { title: title, activeNav: config.activeNav }) %>
+<%
+  var src = invoice || prefill || {};
+  var isPurchase = config.side === 'PURCHASE';
+  var takesPayment = !!config.settlementDirection;
+  function dateVal(v) { return v ? new Date(v).toISOString().slice(0,10) : ''; }
+%>
 
 <div class="sale-page">
   <% if (errors && errors.length) { %>
@@ -7,20 +13,31 @@
     </div>
   <% } %>
 
-  <form method="POST" action="<%= invoice ? '/invoices/' + invoice.id + '/edit' : '/invoices' %>" id="invoiceForm" data-business-state="<%= business.state %>">
+  <form method="POST" action="<%= invoice ? config.basePath + '/' + invoice.id + '/edit' : config.basePath %>" id="invoiceForm" data-business-state="<%= business.state %>" data-side="<%= config.side %>">
+    <input type="hidden" name="clientToken" value="<%= clientToken %>">
+    <% if (src.convertedFromId) { %><input type="hidden" name="convertedFromId" value="<%= src.convertedFromId %>"><% } %>
+    <% if (src.originalDocId) { %><input type="hidden" name="originalDocId" value="<%= src.originalDocId %>"><% } %>
+    <% if (src.sourceLabel) { %>
+      <div class="alert alert-info py-2 small d-flex justify-content-between align-items-center">
+        <span><i class="icon-link"></i> <%= src.sourceLabel %></span>
+        <% if (config.returnOf) { %>
+          <label class="form-check mb-0"><input type="checkbox" class="form-check-input" name="adjustAgainstOriginal" <%= src.adjustAgainstOriginal ? 'checked' : '' %>> Set off against that bill's balance</label>
+        <% } %>
+      </div>
+    <% } %>
     <section class="sale-hero">
       <div class="sale-hero-customer">
-        <div class="sale-eyebrow"><i class="icon-receipt-indian-rupee"></i> <%= invoice ? 'Edit Sale' : 'New Sale' %></div>
-        <label class="form-label small fw-semibold" for="customerSelect">Bill To *</label>
+        <div class="sale-eyebrow"><i class="icon-receipt-indian-rupee"></i> <%= invoice ? 'Edit ' + config.label + ' ' + invoice.invoiceNo : 'New ' + config.label %></div>
+        <label class="form-label small fw-semibold" for="customerSelect"><%= isPurchase ? 'Supplier' : 'Bill To' %> *</label>
         <div class="d-flex gap-2">
           <select name="customerId" id="customerSelect" class="form-select" required>
-            <option value="">Select Customer</option>
+            <option value="">Select <%= config.partyLabel %></option>
             <% customers.forEach(function(c) { %>
-              <option value="<%= c.id %>" data-state="<%= c.state %>" <%= invoice && invoice.customerId === c.id ? 'selected' : '' %>><%= c.name %><%= c.section ? ' (' + c.section + ')' : '' %><%= c.phone ? ' · ' + c.phone : '' %></option>
+              <option value="<%= c.id %>" data-state="<%= c.state %>" <%= src.customerId === c.id ? 'selected' : '' %>><%= c.name %><%= c.section ? ' (' + c.section + ')' : '' %><%= c.phone ? ' · ' + c.phone : '' %></option>
             <% }) %>
           </select>
           <button type="button" class="btn btn-outline-primary text-nowrap" data-bs-toggle="modal" data-bs-target="#newCustomerModal">
-            <i class="icon-plus"></i> New Customer
+            <i class="icon-plus"></i> New <%= config.partyLabel %>
           </button>
         </div>
         <div class="mt-2">
@@ -29,13 +46,25 @@
       </div>
       <div class="sale-hero-dates">
         <div>
-          <label class="form-label small fw-semibold" for="invoiceDate">Invoice Date</label>
-          <input type="date" name="invoiceDate" id="invoiceDate" class="form-control" value="<%= invoice ? new Date(invoice.invoiceDate).toISOString().slice(0,10) : new Date().toISOString().slice(0,10) %>">
+          <label class="form-label small fw-semibold" for="invoiceDate"><%= config.label %> Date</label>
+          <input type="date" name="invoiceDate" id="invoiceDate" class="form-control" value="<%= dateVal(src.invoiceDate) || new Date().toISOString().slice(0,10) %>">
+        </div>
+        <% if (config.docType !== 'CREDIT_NOTE' && config.docType !== 'DEBIT_NOTE') { %>
+        <div>
+          <label class="form-label small fw-semibold" for="dueDate"><%= config.docType === 'ESTIMATE' ? 'Valid Until' : 'Due Date' %></label>
+          <input type="date" name="dueDate" id="dueDate" class="form-control" value="<%= dateVal(src.dueDate) %>">
+        </div>
+        <% } %>
+        <% if (isPurchase) { %>
+        <div>
+          <label class="form-label small fw-semibold" for="partyInvoiceNo">Supplier Bill No.</label>
+          <input type="text" name="partyInvoiceNo" id="partyInvoiceNo" class="form-control" maxlength="40" value="<%= src.partyInvoiceNo || '' %>">
         </div>
         <div>
-          <label class="form-label small fw-semibold" for="dueDate">Due Date</label>
-          <input type="date" name="dueDate" id="dueDate" class="form-control" value="<%= invoice && invoice.dueDate ? new Date(invoice.dueDate).toISOString().slice(0,10) : '' %>">
+          <label class="form-label small fw-semibold" for="partyInvoiceDate">Supplier Bill Date</label>
+          <input type="date" name="partyInvoiceDate" id="partyInvoiceDate" class="form-control" value="<%= dateVal(src.partyInvoiceDate) %>">
         </div>
+        <% } %>
       </div>
     </section>
 
@@ -70,36 +99,48 @@
 
     <div class="sale-bottom">
       <section class="sale-panel">
-        <h6 class="sale-panel-title">Payment</h6>
+        <h6 class="sale-panel-title"><%= takesPayment ? 'Payment' : 'Notes' %></h6>
+        <% if (takesPayment) { %>
         <div class="sale-payment-grid">
           <div>
-            <label class="form-label small fw-semibold" for="paymentType">Payment Type</label>
-            <select name="paymentType" id="paymentType" class="form-select">
-              <option value="CASH">Cash</option>
+            <label class="form-label small fw-semibold" for="paymentType">Payment Mode</label>
+            <select name="paidNowMode" id="paymentType" class="form-select" <%= invoice ? 'disabled' : '' %>>
+              <option value="CREDIT">Credit (unpaid)</option>
+              <option value="CASH" <%= !invoice ? 'selected' : '' %>>Cash</option>
               <option value="UPI">UPI</option>
               <option value="BANK_TRANSFER">Bank Transfer</option>
               <option value="CARD">Card</option>
-              <option value="CREDIT">Credit</option>
               <option value="OTHER">Other</option>
             </select>
           </div>
           <div>
-            <label class="form-label small fw-semibold" for="receivedInput">Received Amount</label>
+            <label class="form-label small fw-semibold" for="receivedInput"><%= config.settlementDirection === 'IN' ? 'Received' : 'Paid' %> Amount</label>
             <div class="input-group">
               <span class="input-group-text">₹</span>
-              <input type="number" name="receivedAmount" id="receivedInput" class="form-control" min="0" step="0.01" value="<%= invoice ? invoice.receivedAmount : 0 %>" <%= invoice && invoice.receivedAmount > 0 ? 'readonly' : '' %>>
+              <input type="number" name="paidNowAmount" id="receivedInput" class="form-control" min="0" step="0.01" value="<%= invoice ? Number(invoice.receivedAmount) : (src.paidNowAmount || 0) %>" <%= invoice ? 'readonly' : '' %>>
             </div>
-            <% if (invoice && invoice.receivedAmount > 0) { %>
-              <div class="form-text text-muted">Use 'Record Payment' to change this.</div>
+            <% if (invoice) { %>
+              <div class="form-text text-muted">Settled so far. Use 'Record Payment' on the <%= config.label.toLowerCase() %> to add a payment.</div>
             <% } %>
           </div>
+          <% if (!invoice) { %>
+          <div>
+            <label class="form-label small fw-semibold" for="paidNowReference">Reference (UTR / cheque no.)</label>
+            <input type="text" name="paidNowReference" id="paidNowReference" class="form-control" maxlength="60" value="<%= src.paidNowReference || '' %>">
+          </div>
+          <% } %>
         </div>
-        <div class="sale-balance">
+        <% } %>
+        <div class="sale-balance <%= takesPayment ? '' : 'd-none' %>">
           <div>
             <div class="text-muted small">Balance Due</div>
             <div id="balanceDisplay" class="sale-balance-value">₹0.00</div>
           </div>
           <span id="paymentStatusBadge" class="status-badge status-unpaid">UNPAID</span>
+        </div>
+        <div class="mt-3">
+          <label class="form-label small fw-semibold" for="notes">Notes</label>
+          <textarea name="notes" id="notes" class="form-control" rows="2" maxlength="1000"><%= src.notes || '' %></textarea>
         </div>
       </section>
 
@@ -107,16 +148,27 @@
         <div class="sale-receipt-row">
           <span>Invoice Discount</span>
           <div class="sale-inv-discount">
-            <input type="number" name="invoiceDiscountValue" id="invoiceDiscountValue" class="form-control form-control-sm" value="<%= invoice ? invoice.discount : 0 %>" min="0" step="0.01" aria-label="Invoice discount">
+            <input type="number" name="invoiceDiscountValue" id="invoiceDiscountValue" class="form-control form-control-sm" value="<%= Number(src.invoiceDiscountValue || 0) %>" min="0" step="0.01" aria-label="Invoice discount">
             <select name="invoiceDiscountType" id="invoiceDiscountType" class="form-select form-select-sm" aria-label="Invoice discount type">
               <option value="PERCENTAGE">%</option>
-              <option value="FIXED" <%= invoice ? 'selected' : '' %>>₹</option>
+              <option value="FIXED" <%= src.invoiceDiscountType === 'FIXED' ? 'selected' : '' %>>₹</option>
+            </select>
+          </div>
+        </div>
+        <div class="sale-receipt-row">
+          <input type="text" name="chargesLabel" class="form-control form-control-sm" style="max-width:140px" placeholder="Delivery Charges" value="<%= src.chargesLabel || '' %>" aria-label="Charges label">
+          <div class="sale-inv-discount">
+            <input type="number" name="chargesAmount" id="chargesAmount" class="form-control form-control-sm" value="<%= Number(src.chargesAmount || 0) %>" min="0" step="0.01" aria-label="Charges amount (before tax)" title="Amount before GST">
+            <select name="chargesTaxRate" id="chargesTaxRate" class="form-select form-select-sm" aria-label="GST on charges" title="GST on charges">
+              <% var chargeRates = taxRates.map(function(t){ return Number(t.rate); }); if (chargeRates.indexOf(0) < 0) chargeRates.unshift(0); %>
+              <% chargeRates.forEach(function(r) { %><option value="<%= r %>" <%= Number(src.chargesTaxRate || 0) === r ? 'selected' : '' %>><%= r %>%</option><% }) %>
             </select>
           </div>
         </div>
         <div class="sale-receipt-divider"></div>
         <div class="sale-receipt-row"><span>Subtotal</span><span id="subtotalDisplay">₹0.00</span></div>
         <div class="sale-receipt-row"><span>Discount</span><span id="discountDisplay">₹0.00</span></div>
+        <div class="sale-receipt-row"><span>Charges</span><span id="chargesDisplay">₹0.00</span></div>
         <div class="sale-receipt-row fw-semibold"><span>Taxable Amount</span><span id="taxableDisplay">₹0.00</span></div>
         <div class="sale-receipt-row col-cgst-sgst"><span>CGST</span><span id="cgstDisplay">₹0.00</span></div>
         <div class="sale-receipt-row col-cgst-sgst"><span>SGST</span><span id="sgstDisplay">₹0.00</span></div>
@@ -143,8 +195,8 @@
         <div id="stickyTotalDisplay" class="sale-actionbar-total">₹0.00</div>
       </div>
       <div class="d-flex gap-2">
-        <a href="/invoices" class="btn sale-btn-ghost">Cancel</a>
-        <button type="submit" class="btn sale-btn-save" data-shortcut-save>Save Invoice <kbd>Ctrl+S</kbd></button>
+        <a href="<%= invoice ? config.basePath + '/' + invoice.id : config.basePath %>" class="btn sale-btn-ghost">Cancel</a>
+        <button type="submit" class="btn sale-btn-save" data-shortcut-save>Save <%= config.label %> <kbd>Ctrl+S</kbd></button>
       </div>
     </div>
   </form>
@@ -190,16 +242,17 @@
     <div class="modal-content">
       <form id="newCustomerForm" novalidate>
         <div class="modal-header">
-          <h6 class="modal-title fw-bold">New Customer</h6>
+          <h6 class="modal-title fw-bold">New <%= config.partyLabel %></h6>
+          <input type="hidden" name="partyType" value="<%= isPurchase ? 'SUPPLIER' : 'CUSTOMER' %>">
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
           <div id="newCustomerErrors" class="alert alert-danger py-2 small d-none"></div>
-          <%- include('../customers/_fields', { customer: null, states: states, defaultState: business.state }) %>
+          <%- include('../customers/_fields', { customer: null, states: states, defaultState: business.state, quick: true }) %>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn btn-primary-app" id="newCustomerSave">Save Customer</button>
+          <button type="submit" class="btn btn-primary-app" id="newCustomerSave">Save <%= config.partyLabel %></button>
         </div>
       </form>
     </div>
@@ -207,7 +260,7 @@
 </div>
 
 <script>
-  window.__invoiceExistingItems = <%- invoice ? JSON.stringify(invoice.items) : '[]' %>;
+  window.__invoiceExistingItems = <%- JSON.stringify(src.items || []).replace(/</g, '\\u003c') %>;
   (function () {
     var modalEl = document.getElementById('newCustomerModal');
     var form = document.getElementById('newCustomerForm');

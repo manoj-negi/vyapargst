@@ -112,6 +112,30 @@
       </div>
     </div>
 
+    <div class="form-section-title">UPI, Signature &amp; Terms <span class="text-muted fw-normal small">(printed on invoices)</span></div>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label small fw-semibold">UPI ID</label>
+        <input type="text" name="upiId" class="form-control" placeholder="name@bank" maxlength="60" value="<%= business ? business.upiId || '' : '' %>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small fw-semibold">UPI Payee Name</label>
+        <input type="text" name="upiName" class="form-control" maxlength="80" value="<%= business ? business.upiName || '' : '' %>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small fw-semibold">Signature Image</label>
+        <input type="file" name="signature" class="form-control" accept="image/png,image/jpeg,image/webp">
+        <% if (business && business.signaturePath) { %>
+          <img src="<%= business.signaturePath %>" class="mt-2" style="height:40px;" alt="Current signature">
+        <% } %>
+      </div>
+      <div class="col-12">
+        <label class="form-label small fw-semibold">Invoice Terms &amp; Conditions</label>
+        <textarea name="invoiceTerms" class="form-control" rows="3" maxlength="2000" placeholder="e.g. Goods once sold will not be taken back. Subject to local jurisdiction."><%= business ? business.invoiceTerms || '' : '' %></textarea>
+        <div class="form-text">Copied onto each new invoice/estimate when it is created; existing documents keep the terms they were issued with.</div>
+      </div>
+    </div>
+
     <div class="mt-4">
       <button type="submit" class="btn btn-primary-app px-4">Save Business Profile</button>
     </div>

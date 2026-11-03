@@ -1,62 +1,145 @@
-<%- include('../partials/layout-start', { title: 'Invoice ' + invoice.invoiceNo, activeNav: 'invoices' }) %>
+<%- include('../partials/layout-start', { title: config.label + ' ' + invoice.invoiceNo, activeNav: config.activeNav }) %>
+<%
+  var cancelled = invoice.status === 'CANCELLED';
+  var settles = !!config.settlementDirection;
+  var activeAllocations = invoice.allocations.filter(function(a) { return a.voucher.status === 'ACTIVE'; });
+  var returnBase = config.docType === 'SALE_INVOICE' ? '/credit-notes' : (config.docType === 'PURCHASE_BILL' ? '/debit-notes' : null);
+  function inr(n) { return '₹' + Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+%>
 
-<div class="d-flex justify-content-between align-items-center mb-3 no-print">
+<div class="d-flex justify-content-between align-items-center mb-3 no-print flex-wrap gap-2">
   <div>
-    <h5 class="fw-bold mb-0">Invoice <%= invoice.invoiceNo %></h5>
-    <span class="status-badge <%= invoice.paymentStatus === 'PAID' ? 'status-paid' : (invoice.paymentStatus === 'PARTIALLY_PAID' ? 'status-partial' : 'status-unpaid') %>">
-      <%= invoice.paymentStatus.replace('_',' ') %>
-    </span>
-  </div>
-  <div class="d-flex gap-2" data-shortcut-print>
-    <% if (invoice.status !== 'CANCELLED') { %>
-      <a href="/invoices/<%= invoice.id %>/edit" class="btn btn-outline-primary"><i class="icon-edit"></i> Edit</a>
+    <h5 class="fw-bold mb-0"><%= config.label %> <%= invoice.invoiceNo %></h5>
+    <% if (cancelled) { %>
+      <span class="status-badge text-bg-secondary">CANCELLED</span>
+    <% } else if (config.docType === 'ESTIMATE') { %>
+      <span class="status-badge <%= invoice.convertedTo ? 'status-paid' : 'status-partial' %>"><%= invoice.convertedTo ? 'CONVERTED' : 'OPEN' %></span>
+    <% } else { %>
+      <span class="status-badge <%= invoice.paymentStatus === 'PAID' ? 'status-paid' : (invoice.paymentStatus === 'PARTIALLY_PAID' ? 'status-partial' : 'status-unpaid') %>">
+        <%= invoice.paymentStatus.replace('_',' ') %>
+      </span>
     <% } %>
-    <% if (invoice.balance > 0 && invoice.status !== 'CANCELLED') { %>
-      <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#paymentModal">Record Payment</button>
+  </div>
+  <div class="d-flex gap-2 flex-wrap" data-shortcut-print>
+    <% if (!cancelled) { %>
+      <a href="<%= config.basePath %>/<%= invoice.id %>/edit" class="btn btn-outline-primary"><i class="icon-edit"></i> Edit</a>
+      <% if (settles && Number(invoice.balance) > 0) { %>
+        <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#paymentModal">Record Payment</button>
+      <% } %>
+      <% if (config.docType === 'ESTIMATE' && !invoice.convertedTo) { %>
+        <a href="/invoices/new?fromEstimate=<%= invoice.id %>" class="btn btn-outline-success">Convert to Invoice</a>
+      <% } %>
+      <% if (returnBase) { %>
+        <a href="<%= returnBase %>/new?against=<%= invoice.id %>" class="btn btn-outline-warning"><%= config.docType === 'SALE_INVOICE' ? 'Sale Return' : 'Purchase Return' %></a>
+      <% } %>
+      <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#cancelModal">Cancel</button>
     <% } %>
     <button type="button" class="btn btn-outline-secondary" onclick="window.print()"><i class="icon-printer"></i> Print (Ctrl+P)</button>
-    <a href="/invoices/<%= invoice.id %>/pdf" class="btn btn-primary-app"><i class="icon-download"></i> Download PDF</a>
+    <a href="<%= config.basePath %>/<%= invoice.id %>/pdf" class="btn btn-primary-app"><i class="icon-download"></i> Download PDF</a>
   </div>
 </div>
+
+<% if (cancelled) { %>
+  <div class="alert alert-secondary no-print small">
+    Cancelled <%= invoice.cancelledAt ? new Date(invoice.cancelledAt).toLocaleString('en-IN') : '' %><%= invoice.cancelReason ? ' — ' + invoice.cancelReason : '' %>.
+    Its stock and balance effects were reversed; the number stays used.
+  </div>
+<% } %>
+
+<% if (invoice.convertedFrom || invoice.convertedTo || invoice.originalDoc || invoice.returns.length || activeAllocations.length) { %>
+<div class="card p-3 mb-3 no-print small">
+  <% if (invoice.convertedFrom) { %><div>Created from estimate <a href="/estimates/<%= invoice.convertedFrom.id %>"><%= invoice.convertedFrom.invoiceNo %></a></div><% } %>
+  <% if (invoice.convertedTo) { %><div>Converted to invoice <a href="/invoices/<%= invoice.convertedTo.id %>"><%= invoice.convertedTo.invoiceNo %></a><%= invoice.convertedTo.status === 'CANCELLED' ? ' (cancelled)' : '' %></div><% } %>
+  <% if (invoice.originalDoc) { %>
+    <div>Against <a href="<%= invoice.originalDoc.docType === 'SALE_INVOICE' ? '/invoices' : '/purchases' %>/<%= invoice.originalDoc.id %>"><%= invoice.originalDoc.invoiceNo %></a>
+      — <%= inr(invoice.adjustedAmount) %> set off against its balance</div>
+  <% } %>
+  <% invoice.returns.forEach(function(r) { %>
+    <div><%= r.docType === 'CREDIT_NOTE' ? 'Credit note' : 'Debit note' %> <a href="<%= r.docType === 'CREDIT_NOTE' ? '/credit-notes' : '/debit-notes' %>/<%= r.id %>"><%= r.invoiceNo %></a> — <%= inr(r.total) %> (<%= inr(r.adjustedAmount) %> set off)</div>
+  <% }) %>
+  <% if (activeAllocations.length) { %>
+    <div class="mt-2 fw-semibold">Payments</div>
+    <% activeAllocations.forEach(function(a) { %>
+      <div><a href="/payments/<%= a.voucher.id %>"><%= a.voucher.voucherNo %></a> · <%= new Date(a.voucher.date).toLocaleDateString('en-IN') %> · <%= a.voucher.mode.replace('_',' ') %> · <%= inr(a.amount) %></div>
+    <% }) %>
+  <% } %>
+</div>
+<% } %>
 
 <div class="card">
   <%- include('_invoice-document') %>
 </div>
 
-<!-- Payment Modal -->
+<% if (settles && !cancelled) { %>
 <div class="modal fade no-print" id="paymentModal" tabindex="-1">
   <div class="modal-dialog">
     <div class="modal-content">
-      <form method="POST" action="/invoices/<%= invoice.id %>/payment">
+      <form method="POST" action="<%= config.basePath %>/<%= invoice.id %>/payment" onsubmit="this.querySelector('[type=submit]').disabled=true">
+        <input type="hidden" name="clientToken" value="<%= paymentToken %>">
         <div class="modal-header">
-          <h6 class="modal-title fw-bold">Record Payment</h6>
+          <h6 class="modal-title fw-bold"><%= config.settlementDirection === 'IN' ? 'Receive Payment' : 'Make Payment' %></h6>
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
           <div class="mb-3">
             <label class="form-label small fw-semibold">Amount</label>
-            <input type="number" name="amount" class="form-control" min="0.01" step="0.01" max="<%= invoice.balance %>" value="<%= invoice.balance %>" required>
-            <div class="form-text">Balance due: ₹<%= Number(invoice.balance).toFixed(2) %></div>
+            <input type="number" name="amount" class="form-control" min="0.01" step="0.01" max="<%= Number(invoice.balance) %>" value="<%= Number(invoice.balance) %>" required>
+            <div class="form-text">Balance due: <%= inr(invoice.balance) %></div>
           </div>
-          <div class="mb-3">
-            <label class="form-label small fw-semibold">Payment Type</label>
-            <select name="type" class="form-select">
-              <option value="CASH">Cash</option>
-              <option value="UPI">UPI</option>
-              <option value="BANK_TRANSFER">Bank Transfer</option>
-              <option value="CARD">Card</option>
-              <option value="CREDIT">Credit</option>
-              <option value="OTHER">Other</option>
-            </select>
+          <div class="row g-2">
+            <div class="col-6">
+              <label class="form-label small fw-semibold">Mode</label>
+              <select name="type" class="form-select">
+                <option value="CASH">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="BANK_TRANSFER">Bank Transfer</option>
+                <option value="CARD">Card</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label small fw-semibold">Date</label>
+              <input type="date" name="date" class="form-control" value="<%= new Date().toISOString().slice(0,10) %>">
+            </div>
+          </div>
+          <div class="mt-2">
+            <label class="form-label small fw-semibold">Reference (UTR / cheque no.)</label>
+            <input type="text" name="reference" class="form-control" maxlength="60">
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
           <button type="submit" class="btn btn-primary-app">Save Payment</button>
         </div>
       </form>
     </div>
   </div>
 </div>
+<% } %>
+
+<% if (!cancelled) { %>
+<div class="modal fade no-print" id="cancelModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="POST" action="<%= config.basePath %>/<%= invoice.id %>/cancel" onsubmit="this.querySelector('[type=submit]').disabled=true">
+        <div class="modal-header">
+          <h6 class="modal-title fw-bold">Cancel <%= config.label %> <%= invoice.invoiceNo %>?</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body small">
+          <p>The <%= config.label.toLowerCase() %> stays on record (marked cancelled) and its number is not reused. Stock and party balance effects are reversed.
+          <% if (activeAllocations.length) { %><strong class="text-danger">It has payments recorded — cancel those payments first.</strong><% } %></p>
+          <label class="form-label fw-semibold">Reason</label>
+          <input type="text" name="reason" class="form-control" maxlength="200" required>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep</button>
+          <button type="submit" class="btn btn-danger">Cancel <%= config.label %></button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<% } %>
 
 <%- include('../partials/layout-end') %>

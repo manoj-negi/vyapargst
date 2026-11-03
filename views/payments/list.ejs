@@ -1,0 +1,63 @@
+<%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
+<% function inr(n) { return '₹' + Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}); } %>
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h5 class="fw-bold mb-0"><%= title %></h5>
+  <div class="d-flex gap-2">
+    <a href="/payments/new?direction=IN" class="btn btn-accent"><i class="icon-plus"></i> Payment In</a>
+    <a href="/payments/new?direction=OUT" class="btn btn-outline-danger"><i class="icon-plus"></i> Payment Out</a>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-label">Received (in list)</div><div class="stat-value text-success"><%= inr(totals.in) %></div></div></div>
+  <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-label">Paid (in list)</div><div class="stat-value text-danger"><%= inr(totals.out) %></div></div></div>
+</div>
+
+<div class="card p-3 mb-3">
+  <form method="GET" action="/payments" class="row g-2 align-items-end">
+    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">Type</label>
+      <select name="direction" class="form-select form-select-sm">
+        <option value="">All</option>
+        <option value="IN" <%= filters.direction === 'IN' ? 'selected' : '' %>>Payment In</option>
+        <option value="OUT" <%= filters.direction === 'OUT' ? 'selected' : '' %>>Payment Out</option>
+      </select></div>
+    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">From</label><input type="date" name="from" class="form-control form-control-sm" value="<%= filters.from %>"></div>
+    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">To</label><input type="date" name="to" class="form-control form-control-sm" value="<%= filters.to %>"></div>
+    <div class="col-md-3"><label class="form-label small fw-semibold mb-1">Party</label>
+      <select name="partyId" class="form-select form-select-sm"><option value="">All</option>
+        <% parties.forEach(function(p) { %><option value="<%= p.id %>" <%= filters.partyId === p.id ? 'selected' : '' %>><%= p.name %></option><% }) %>
+      </select></div>
+    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">Status</label>
+      <select name="status" class="form-select form-select-sm">
+        <option value="">Active</option>
+        <option value="CANCELLED" <%= filters.status === 'CANCELLED' ? 'selected' : '' %>>Cancelled</option>
+        <option value="ALL" <%= filters.status === 'ALL' ? 'selected' : '' %>>All</option>
+      </select></div>
+    <div class="col-md-1"><button class="btn btn-sm btn-primary-app w-100">Filter</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <div class="table-scroll">
+    <table class="table table-app mb-0">
+      <thead><tr><th>Date</th><th>Number</th><th>Type</th><th>Party</th><th>Mode</th><th>Settled</th><th class="text-end">Amount</th><th></th></tr></thead>
+      <tbody>
+        <% if (vouchers.length === 0) { %><tr><td colspan="8"><div class="empty-state"><i class="icon-wallet"></i>No payments found.</div></td></tr><% } %>
+        <% vouchers.forEach(function(v) { %>
+          <tr class="<%= v.status === 'CANCELLED' ? 'text-muted' : '' %>">
+            <td><%= new Date(v.date).toLocaleDateString('en-IN') %></td>
+            <td><a href="/payments/<%= v.id %>" class="fw-semibold"><%= v.voucherNo %></a><%= v.status === 'CANCELLED' ? ' (cancelled)' : '' %></td>
+            <td><%= v.direction === 'IN' ? 'In' : 'Out' %></td>
+            <td><%= v.party ? v.party.name : '-' %></td>
+            <td><%= v.mode.replace('_',' ') %></td>
+            <td class="small"><%= v.allocations.map(function(a) { return a.document.invoiceNo; }).join(', ') || 'Advance' %></td>
+            <td class="text-end <%= v.direction === 'IN' ? 'text-success' : 'text-danger' %>"><%= inr(v.amount) %></td>
+            <td><a href="/payments/<%= v.id %>" class="btn btn-sm btn-outline-secondary">View</a></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('../partials/layout-end') %>

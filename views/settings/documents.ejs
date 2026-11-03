@@ -1,0 +1,62 @@
+<%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
+<div class="card p-4" style="max-width: 860px;">
+  <h5 class="fw-bold mb-3">Numbering &amp; Billing</h5>
+  <% if (errors && errors.length) { %>
+    <div class="alert alert-danger py-2 small"><ul class="mb-0 ps-3"><% errors.forEach(function(e) { %><li><%= e %></li><% }) %></ul></div>
+  <% } %>
+  <form method="POST" action="/settings/documents">
+    <div class="form-section-title">Document number prefixes</div>
+    <div class="row g-3">
+      <% [['invoicePrefix','Sale Invoice'],['estimatePrefix','Estimate'],['creditNotePrefix','Credit Note (Sale Return)'],['purchasePrefix','Purchase Bill'],['debitNotePrefix','Debit Note (Purchase Return)'],['paymentInPrefix','Payment In'],['paymentOutPrefix','Payment Out'],['expensePrefix','Expense']].forEach(function(f) { %>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold"><%= f[1] %></label>
+          <input type="text" name="<%= f[0] %>" class="form-control" maxlength="12" required value="<%= settings[f[0]] %>">
+          <div class="form-text">e.g. <%= sampleDocumentNumber(settings[f[0]] || '', !!settings.financialYearFormat) %></div>
+        </div>
+      <% }) %>
+    </div>
+    <div class="row g-3 mt-1">
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">First sale invoice number</label>
+        <input type="number" name="invoiceStartNumber" class="form-control" min="1" value="<%= settings.invoiceStartNumber %>">
+        <div class="form-text">Only used when a series starts (new prefix or new financial year).</div>
+      </div>
+      <div class="col-md-8 d-flex align-items-center">
+        <label class="form-check mt-3">
+          <input type="checkbox" class="form-check-input" name="financialYearFormat" <%= settings.financialYearFormat ? 'checked' : '' %>>
+          Restart numbering every financial year (April–March), e.g. INV-2026-27/0001
+        </label>
+      </div>
+    </div>
+    <p class="small text-muted mt-2 mb-0">GST rules: invoice, credit note and debit note numbers must be consecutive, unique within a financial year, and at most 16 characters. Each document type has its own series. Changing a prefix starts a new series; existing documents keep their numbers.</p>
+
+    <div class="form-section-title">Billing rules</div>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label small fw-semibold">Round off totals</label>
+        <select name="roundOffMode" class="form-select">
+          <option value="AUTOMATIC" <%= settings.roundOffMode === 'AUTOMATIC' ? 'selected' : '' %>>To nearest rupee (automatic)</option>
+          <option value="MANUAL" <%= settings.roundOffMode === 'MANUAL' ? 'selected' : '' %>>Only when I enter a round-off</option>
+          <option value="DISABLED" <%= settings.roundOffMode === 'DISABLED' ? 'selected' : '' %>>Never</option>
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small fw-semibold">When stock would go below zero</label>
+        <select name="negativeStockPolicy" class="form-select">
+          <option value="ALLOW_WITH_WARNING" <%= settings.negativeStockPolicy === 'ALLOW_WITH_WARNING' ? 'selected' : '' %>>Allow (stock shows negative)</option>
+          <option value="PREVENT" <%= settings.negativeStockPolicy === 'PREVENT' ? 'selected' : '' %>>Block the sale / return</option>
+        </select>
+      </div>
+    </div>
+    <div class="mt-4"><button type="submit" class="btn btn-primary-app px-4" data-shortcut-save>Save Settings</button></div>
+  </form>
+
+  <% if (sequences.length) { %>
+  <div class="form-section-title">Series in use</div>
+  <table class="table table-app small mb-0">
+    <thead><tr><th>Prefix</th><th>Financial year</th><th>Last number used</th></tr></thead>
+    <tbody><% sequences.forEach(function(s) { %><tr><td><%= s.prefix %></td><td><%= s.financialYear || '—' %></td><td><%= s.lastNumber %></td></tr><% }) %></tbody>
+  </table>
+  <% } %>
+</div>
+<%- include('../partials/layout-end') %>

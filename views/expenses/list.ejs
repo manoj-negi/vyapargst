@@ -1,0 +1,46 @@
+<%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
+<% function inr(n) { return '₹' + Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}); } %>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h5 class="fw-bold mb-0">Expenses</h5>
+  <a href="/expenses/new" class="btn btn-accent"><i class="icon-plus"></i> Add Expense</a>
+</div>
+<div class="row g-3 mb-3"><div class="col-6 col-md-3"><div class="stat-card"><div class="stat-label">Total (in list)</div><div class="stat-value text-danger"><%= inr(total) %></div></div></div></div>
+<div class="card p-3 mb-3">
+  <form method="GET" action="/expenses" class="row g-2 align-items-end">
+    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">From</label><input type="date" name="from" class="form-control form-control-sm" value="<%= filters.from %>"></div>
+    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">To</label><input type="date" name="to" class="form-control form-control-sm" value="<%= filters.to %>"></div>
+    <div class="col-md-3"><label class="form-label small fw-semibold mb-1">Category</label>
+      <select name="categoryId" class="form-select form-select-sm"><option value="">All</option>
+        <% categories.forEach(function(c) { %><option value="<%= c.id %>" <%= filters.categoryId === c.id ? 'selected' : '' %>><%= c.name %></option><% }) %>
+      </select></div>
+    <div class="col-md-2"><label class="form-label small fw-semibold mb-1">Status</label>
+      <select name="status" class="form-select form-select-sm">
+        <option value="">Active</option>
+        <option value="CANCELLED" <%= filters.status === 'CANCELLED' ? 'selected' : '' %>>Cancelled</option>
+        <option value="ALL" <%= filters.status === 'ALL' ? 'selected' : '' %>>All</option>
+      </select></div>
+    <div class="col-md-1"><button class="btn btn-sm btn-primary-app w-100">Filter</button></div>
+  </form>
+</div>
+<div class="card"><div class="table-scroll">
+  <table class="table table-app mb-0">
+    <thead><tr><th>Date</th><th>Number</th><th>Category</th><th>Paid To</th><th>Mode</th><th>Note</th><th class="text-end">Amount</th><th></th></tr></thead>
+    <tbody>
+      <% if (expenses.length === 0) { %><tr><td colspan="8"><div class="empty-state"><i class="icon-wallet"></i>No expenses found.</div></td></tr><% } %>
+      <% expenses.forEach(function(e) { %>
+        <tr class="<%= e.status === 'CANCELLED' ? 'text-muted' : '' %>">
+          <td><%= new Date(e.date).toLocaleDateString('en-IN') %></td>
+          <td><%= e.expenseNo %><%= e.status === 'CANCELLED' ? ' (cancelled' + (e.cancelReason ? ': ' + e.cancelReason : '') + ')' : '' %></td>
+          <td><%= e.category.name %></td><td><%= e.paidTo || '-' %></td><td><%= e.mode.replace('_',' ') %></td><td class="small"><%= e.note || '' %></td>
+          <td class="text-end"><%= inr(e.amount) %></td>
+          <td><% if (e.status === 'ACTIVE') { %>
+            <form method="POST" action="/expenses/<%= e.id %>/cancel" class="d-flex gap-1" onsubmit="var r = prompt('Reason for cancelling <%= e.expenseNo %>?'); if (!r) return false; this.reason.value = r; this.querySelector('button').disabled = true;">
+              <input type="hidden" name="reason"><button class="btn btn-sm btn-outline-danger">Cancel</button>
+            </form>
+          <% } %></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div></div>
+<%- include('../partials/layout-end') %>

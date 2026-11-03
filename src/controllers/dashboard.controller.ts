@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { prisma } from "../lib/prisma";
 import { toDecimal } from "../lib/decimal";
+import { partyBalances } from "../services/parties/ledger";
 
 export async function showDashboard(req: Request, res: Response) {
   const business = res.locals.business;
@@ -8,40 +9,38 @@ export async function showDashboard(req: Request, res: Response) {
   const now = new Date();
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const sales = { businessId: business.id, status: "ACTIVE" as const, docType: "SALE_INVOICE" as const };
 
-  const [todaySales, monthSales, outstandingInvoices, products, recentInvoices] = await Promise.all([
-    prisma.saleInvoice.aggregate({
-      where: { businessId: business.id, status: "ACTIVE", invoiceDate: { gte: startOfDay } },
-      _sum: { total: true },
-    }),
-    prisma.saleInvoice.aggregate({
-      where: { businessId: business.id, status: "ACTIVE", invoiceDate: { gte: startOfMonth } },
-      _sum: { total: true },
-    }),
-    prisma.saleInvoice.aggregate({
-      where: { businessId: business.id, status: "ACTIVE", paymentStatus: { not: "PAID" } },
-      _sum: { balance: true },
-    }),
+  const [todaySales, monthSales, monthReturns, monthPurchases, products, recentInvoices, balances] = await Promise.all([
+    prisma.saleInvoice.aggregate({ where: { ...sales, invoiceDate: { gte: startOfDay } }, _sum: { total: true } }),
+    prisma.saleInvoice.aggregate({ where: { ...sales, invoiceDate: { gte: startOfMonth } }, _sum: { total: true } }),
+    prisma.saleInvoice.aggregate({ where: { ...sales, docType: "CREDIT_NOTE", invoiceDate: { gte: startOfMonth } }, _sum: { total: true } }),
+    prisma.saleInvoice.aggregate({ where: { ...sales, docType: "PURCHASE_BILL", invoiceDate: { gte: startOfMonth } }, _sum: { total: true } }),
     prisma.product.findMany({ where: { businessId: business.id, isActive: true } }),
     prisma.saleInvoice.findMany({
-      where: { businessId: business.id, status: "ACTIVE" },
+      where: sales,
       include: { customer: true },
-      orderBy: { invoiceDate: "desc" },
+      orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }],
       take: 8,
     }),
+    partyBalances(business.id),
   ]);
 
   const lowStockCount = products.filter(
     (p) => !p.isService && toDecimal(p.currentStock).lessThanOrEqualTo(toDecimal(p.minStock))
   ).length;
+  const balanceList = [...balances.values()];
 
   res.render("dashboard/index", {
     title: "Dashboard",
     activeNav: "dashboard",
     stats: {
       todaySales: Number(todaySales._sum.total || 0),
-      monthSales: Number(monthSales._sum.total || 0),
-      outstanding: Number(outstandingInvoices._sum.balance || 0),
+      // Net of sale returns raised this month
+      monthSales: Number(monthSales._sum.total || 0) - Number(monthReturns._sum.total || 0),
+      monthPurchases: Number(monthPurchases._sum.total || 0),
+      outstanding: balanceList.reduce((s, b) => s + (b.greaterThan(0) ? b.toNumber() : 0), 0),
+      toPay: balanceList.reduce((s, b) => s + (b.lessThan(0) ? -b.toNumber() : 0), 0),
       totalItems: products.length,
       lowStock: lowStockCount,
     },

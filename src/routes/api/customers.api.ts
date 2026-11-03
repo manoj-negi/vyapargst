@@ -5,7 +5,7 @@ import { customerSchema, toCustomerData } from "../../controllers/customers.cont
 
 export const customersApiRouter = Router();
 
-customersApiRouter.use(requireBusiness);
+customersApiRouter.use("/api", requireBusiness);
 
 /** Quick-create used by the "New Customer" popup on the Sale Invoice form. */
 customersApiRouter.post("/api/customers", async (req, res) => {
@@ -20,6 +20,6 @@ customersApiRouter.post("/api/customers", async (req, res) => {
   });
 
   res.status(201).json({
-    customer: { id: customer.id, name: customer.name, phone: customer.phone, state: customer.state },
+    customer: { id: customer.id, name: customer.name, phone: customer.phone, state: customer.state, section: customer.section, partyType: customer.partyType },
   });
 });

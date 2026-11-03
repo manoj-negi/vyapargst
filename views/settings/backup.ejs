@@ -1,0 +1,38 @@
+<%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
+<div class="card p-4 mb-3" style="max-width: 960px;">
+  <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+    <div>
+      <h5 class="fw-bold mb-1">Backup</h5>
+      <div class="small text-muted">Each backup holds the full database and all uploaded files (logos, signatures, item images), with checksums. Folder: <code><%= backupDir %></code></div>
+    </div>
+    <form method="POST" action="/settings/backup" onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').textContent='Creating backup…';">
+      <button class="btn btn-primary-app">Create Backup Now</button>
+    </form>
+  </div>
+  <div class="small mt-3">
+    <strong>Restore</strong> (replaces the current data, so it runs from the terminal with the app stopped):
+    <pre class="bg-light p-2 mt-1 mb-1 small">npm run restore -- "<%= backupDir %>/&lt;backup-folder&gt;" --confirm</pre>
+    It checks the backup, saves the current data as a new backup first, restores into a separate database, compares record counts and totals,
+    and only then switches over. The previous database and uploads folder are kept (renamed), so nothing is deleted.
+    Copy backups to another drive or cloud folder regularly — a backup on the same disk does not protect against disk failure.
+  </div>
+</div>
+<div class="card" style="max-width: 960px;"><div class="table-scroll">
+  <table class="table table-app mb-0 small">
+    <thead><tr><th>Backup</th><th>Created</th><th>Invoices etc.</th><th>Parties</th><th>Items</th><th class="text-end">Size</th></tr></thead>
+    <tbody>
+      <% if (!backups.length) { %><tr><td colspan="6"><div class="empty-state">No backups yet.</div></td></tr><% } %>
+      <% backups.forEach(function(b) { %>
+        <tr>
+          <td><code><%= b.name %></code></td>
+          <td><%= b.manifest ? new Date(b.manifest.createdAt).toLocaleString('en-IN') : '-' %></td>
+          <td><%= b.manifest ? b.manifest.counts.SaleInvoice : '-' %></td>
+          <td><%= b.manifest ? b.manifest.counts.Customer : '-' %></td>
+          <td><%= b.manifest ? b.manifest.counts.Product : '-' %></td>
+          <td class="text-end"><%= (b.sizeBytes / 1024 / 1024).toFixed(2) %> MB</td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div></div>
+<%- include('../partials/layout-end') %>

@@ -16,6 +16,7 @@ import { productsRouter } from "./routes/products.routes";
 import { customersRouter } from "./routes/customers.routes";
 import { invoicesRouter } from "./routes/invoices.routes";
 import { settingsRouter } from "./routes/settings.routes";
+import { reportsRouter } from "./routes/reports.routes";
 import { productsApiRouter } from "./routes/api/products.api";
 import { hsnApiRouter } from "./routes/api/hsn.api";
 import { invoicesApiRouter } from "./routes/api/invoices.api";
@@ -64,6 +65,7 @@ export function createApp() {
   app.use(productsRouter);
   app.use(customersRouter);
   app.use(invoicesRouter);
+  app.use(reportsRouter);
   app.use(settingsRouter);
   app.use(productsApiRouter);
   app.use(hsnApiRouter);

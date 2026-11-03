@@ -75,7 +75,7 @@ a { text-decoration: none; color: inherit; }
   padding: 4px;
 }
 
-.sidebar-nav { padding: 8px; flex: 1; }
+.sidebar-nav { padding: 8px; flex: 1; overflow-y: auto; min-height: 0; }
 .nav-group-label {
   font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
   color: #64748b; padding: 14px 12px 4px;

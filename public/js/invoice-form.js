@@ -19,6 +19,9 @@
   if (!tbody || !form) return;
 
   const businessState = (form.dataset.businessState || "").trim().toLowerCase();
+  const isPurchase = form.dataset.side === "PURCHASE";
+  const chargesAmount = document.getElementById("chargesAmount");
+  const chargesTaxRate = document.getElementById("chargesTaxRate");
   let rowCounter = 0;
   let debounceTimer;
 
@@ -136,11 +139,12 @@
     row.querySelector(".hsn-input").value = product.hsnCode || "";
     row.querySelector(".unit-input").value = product.unitName || "";
     row.querySelector(".unit-display").textContent = product.unitName || "-";
-    row.querySelector(".price-input").value = Number(product.salePrice).toFixed(2);
-    row.querySelector(".price-type-input").value = product.priceType || "EXCLUSIVE";
+    const price = isPurchase ? product.purchasePrice : product.salePrice;
+    row.querySelector(".price-input").value = Number(price || 0).toFixed(2);
+    row.querySelector(".price-type-input").value = (isPurchase ? product.purchasePriceType : product.priceType) || "EXCLUSIVE";
     row.querySelector(".gst-rate-input").value = product.gstRate || 0;
     row.querySelector(".gst-rate-cell-label").textContent = Number(product.gstRate || 0) === 0 ? 'Exempt' : `${product.gstRate || 0}%`;
-    if (product.defaultDiscount != null) {
+    if (!isPurchase && product.defaultDiscount != null) {
       row.querySelector(".discount-input").value = Number(product.defaultDiscount).toFixed(2);
       row.querySelector(".discount-type-select").value = product.defaultDiscountType || "PERCENTAGE";
     }
@@ -153,7 +157,7 @@
     const customerState = (opt?.dataset.state || "").trim().toLowerCase();
     const isIntra = customerState && customerState === businessState;
     if (!customerState) {
-      placeOfSupplyBadge.textContent = "Select a customer";
+      placeOfSupplyBadge.textContent = isPurchase ? "Select a supplier" : "Select a customer";
       placeOfSupplyBadge.className = "badge text-bg-secondary";
       return;
     }
@@ -193,6 +197,10 @@
         value: Number(invoiceDiscountValue.value || 0),
         type: invoiceDiscountType.value,
       },
+      charges: {
+        amount: Number((chargesAmount && chargesAmount.value) || 0),
+        gstRate: Number((chargesTaxRate && chargesTaxRate.value) || 0),
+      },
       manualRoundOff: document.getElementById('manualRoundOffValue') && document.getElementById('manualRoundOffValue').value !== "" ? Number(document.getElementById('manualRoundOffValue').value) : undefined,
     };
   }
@@ -210,8 +218,11 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) return;
       const data = await res.json();
+      if (!res.ok) {
+        if (data && data.error && window.showToast) window.showToast(data.error, "danger");
+        return;
+      }
       applyCalculation(data);
     } catch (err) {
       console.error("Calculation failed", err);
@@ -237,6 +248,8 @@
 
     document.getElementById("subtotalDisplay").textContent = money(data.totals.subtotal);
     document.getElementById("discountDisplay").textContent = money(data.totals.discount);
+    const chargesDisplay = document.getElementById("chargesDisplay");
+    if (chargesDisplay) chargesDisplay.textContent = money((data.totals.charges || 0) + (data.totals.chargesTax || 0));
     document.getElementById("taxableDisplay").textContent = money(data.totals.taxableAmount);
     document.getElementById("cgstDisplay").textContent = money(data.totals.cgst);
     document.getElementById("sgstDisplay").textContent = money(data.totals.sgst);
@@ -259,6 +272,7 @@
   }
 
   function updatePaymentStatus(total) {
+    if (!receivedInput) return;
     const received = Number(receivedInput.value || 0);
     const balance = Math.max(total - received, 0);
     balanceDisplay.textContent = money(balance);
@@ -291,9 +305,27 @@
   invoiceDiscountValue.addEventListener("input", scheduleRecalc);
   invoiceDiscountType.addEventListener("change", scheduleRecalc);
   if (manualRoundOffValue) manualRoundOffValue.addEventListener("input", scheduleRecalc);
-  receivedInput.addEventListener("input", () => {
-    const total = Number(document.getElementById("grandTotalHidden").value || 0);
-    updatePaymentStatus(total);
+  if (chargesAmount) chargesAmount.addEventListener("input", scheduleRecalc);
+  if (chargesTaxRate) chargesTaxRate.addEventListener("change", scheduleRecalc);
+  if (receivedInput) {
+    receivedInput.addEventListener("input", () => {
+      const total = Number(document.getElementById("grandTotalHidden").value || 0);
+      updatePaymentStatus(total);
+    });
+  }
+
+  // A second click or Enter while the first save is in flight must not submit the bill twice.
+  // (The server also rejects repeats via the form's clientToken.)
+  form.addEventListener("submit", (e) => {
+    if (form.dataset.submitting === "1") {
+      e.preventDefault();
+      return;
+    }
+    form.dataset.submitting = "1";
+    form.querySelectorAll('button[type="submit"]').forEach((b) => {
+      b.disabled = true;
+      b.textContent = "Saving…";
+    });
   });
 
   // Bootstrap with existing rows (edit mode) or one empty row (create mode)

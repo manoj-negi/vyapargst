@@ -64,6 +64,30 @@ enum StockTransactionType {
   SALE
   PURCHASE
   ADJUSTMENT
+  SALE_RETURN
+  PURCHASE_RETURN
+  // Undoes the earlier movements of a document that was edited or cancelled
+  REVERSAL
+}
+
+// Every trade document lives in the SaleInvoice table; docType says which kind it is.
+enum DocType {
+  SALE_INVOICE
+  ESTIMATE
+  CREDIT_NOTE
+  PURCHASE_BILL
+  DEBIT_NOTE
+}
+
+enum PartyType {
+  CUSTOMER
+  SUPPLIER
+  BOTH
+}
+
+enum PaymentDirection {
+  IN
+  OUT
 }
 
 model User {
@@ -98,6 +122,11 @@ model Business {
   bankAccountNo     String?
   bankIfsc          String?
   bankAccountHolder String?
+  upiId             String?
+  upiName           String?
+  signaturePath     String?
+  // Printed at the bottom of invoices and estimates
+  invoiceTerms      String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -110,6 +139,10 @@ model Business {
   hsnCodes       HSNMaster[]
   invoices       SaleInvoice[]
   invoiceSequences InvoiceSequence[]
+  paymentVouchers  PaymentVoucher[]
+  expenseCategories ExpenseCategory[]
+  expenses         Expense[]
+  auditLogs        AuditLog[]
 }
 
 model BusinessSettings {
@@ -121,6 +154,13 @@ model BusinessSettings {
   financialYearFormat Boolean             @default(false)
   roundOffMode        RoundOffMode        @default(AUTOMATIC)
   negativeStockPolicy NegativeStockPolicy @default(ALLOW_WITH_WARNING)
+  estimatePrefix      String              @default("EST-")
+  creditNotePrefix    String              @default("CN-")
+  purchasePrefix      String              @default("PB-")
+  debitNotePrefix     String              @default("DN-")
+  paymentInPrefix     String              @default("PI-")
+  paymentOutPrefix    String              @default("PO-")
+  expensePrefix       String              @default("EXP-")
   updatedAt           DateTime            @updatedAt
 }
 
@@ -140,10 +180,16 @@ model Customer {
   customerType     CustomerType @default(CONSUMER)
   department       String?
   section          String?
+  partyType        PartyType    @default(CUSTOMER)
+  // Positive = party owes the business (to receive), negative = business owes the party (to pay)
+  openingBalance   Decimal      @default(0) @db.Decimal(12, 2)
+  openingBalanceDate DateTime?
+  isActive         Boolean      @default(true)
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
   invoices         SaleInvoice[]
+  paymentVouchers  PaymentVoucher[]
 
   @@index([businessId, name])
 }
@@ -287,6 +333,7 @@ model SaleInvoice {
   customerId      String
   customer        Customer      @relation(fields: [customerId], references: [id])
 
+  docType         DocType       @default(SALE_INVOICE)
   invoiceNo       String
   invoiceDate     DateTime      @default(now())
   dueDate         DateTime?
@@ -308,14 +355,46 @@ model SaleInvoice {
   paymentStatus   PaymentStatus @default(UNPAID)
   status          InvoiceStatus @default(ACTIVE)
 
+  // Invoice-level discount as entered (discount above holds the resulting amount)
+  invoiceDiscountValue Decimal? @db.Decimal(12, 2)
+  invoiceDiscountType  DiscountType?
+  // Delivery / other charges, taxed at chargesTaxRate and included in taxableAmount and the tax columns
+  chargesLabel    String?
+  chargesAmount   Decimal       @default(0) @db.Decimal(12, 2)
+  chargesTaxRate  Decimal       @default(0) @db.Decimal(5, 2)
+  // Supplier's own bill number/date on purchase bills and debit notes
+  partyInvoiceNo  String?
+  partyInvoiceDate DateTime?
+  // Estimate this invoice was created from (unique: an estimate converts at most once)
+  convertedFromId String?       @unique
+  convertedFrom   SaleInvoice?  @relation("Conversion", fields: [convertedFromId], references: [id])
+  convertedTo     SaleInvoice?  @relation("Conversion")
+  // Invoice/bill a credit or debit note returns against
+  originalDocId   String?
+  originalDoc     SaleInvoice?  @relation("Returns", fields: [originalDocId], references: [id])
+  returns         SaleInvoice[] @relation("Returns")
+  // Part of a credit/debit note's total set off against originalDoc's balance
+  adjustedAmount  Decimal       @default(0) @db.Decimal(12, 2)
+  notes           String?
+  terms           String?
+  // Business and party details as printed when the document was issued (null on older invoices)
+  businessSnapshot Json?
+  partySnapshot   Json?
+  // Form submission token; a repeated submit finds the existing document instead of creating another
+  clientToken     String?       @unique
+  cancelledAt     DateTime?
+  cancelReason    String?
+
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
   items           SaleInvoiceItem[]
   payments        Payment[]
+  allocations     PaymentAllocation[]
   stockTransactions StockTransaction[]
 
-  @@unique([businessId, invoiceNo])
+  @@unique([businessId, docType, invoiceNo])
+  @@index([businessId, docType, invoiceDate])
   @@index([businessId, invoiceDate])
   @@index([businessId, paymentStatus])
 }
@@ -336,6 +415,8 @@ model SaleInvoiceItem {
   discount       Decimal     @default(0) @db.Decimal(12, 2)
   discountType   DiscountType @default(PERCENTAGE)
   taxRate        Decimal     @db.Decimal(5, 2)
+  // With/without tax treatment of rate at the time of sale (null on older invoices)
+  priceType      PriceType?
   taxableAmount  Decimal     @db.Decimal(12, 2)
   cgst           Decimal     @default(0) @db.Decimal(12, 2)
   sgst           Decimal     @default(0) @db.Decimal(12, 2)
@@ -345,6 +426,7 @@ model SaleInvoiceItem {
   @@index([invoiceId])
 }
 
+// Legacy per-invoice payments. Superseded by PaymentVoucher/PaymentAllocation; rows are copied there by migration.
 model Payment {
   id         String      @id @default(uuid())
   invoiceId  String
@@ -369,4 +451,88 @@ model StockTransaction {
   date              DateTime            @default(now())
 
   @@index([productId, date])
+}
+
+model PaymentVoucher {
+  id          String           @id @default(uuid())
+  businessId  String
+  business    Business         @relation(fields: [businessId], references: [id])
+  partyId     String?
+  party       Customer?        @relation(fields: [partyId], references: [id])
+  direction   PaymentDirection
+  voucherNo   String
+  date        DateTime         @default(now())
+  amount      Decimal          @db.Decimal(12, 2)
+  mode        PaymentType      @default(CASH)
+  reference   String?
+  note        String?
+  status      InvoiceStatus    @default(ACTIVE)
+  cancelledAt DateTime?
+  cancelReason String?
+  clientToken String?          @unique
+  createdAt   DateTime         @default(now())
+
+  allocations PaymentAllocation[]
+
+  @@unique([businessId, direction, voucherNo])
+  @@index([businessId, date])
+  @@index([partyId])
+}
+
+model PaymentAllocation {
+  id         String         @id @default(uuid())
+  voucherId  String
+  voucher    PaymentVoucher @relation(fields: [voucherId], references: [id])
+  documentId String
+  document   SaleInvoice    @relation(fields: [documentId], references: [id])
+  amount     Decimal        @db.Decimal(12, 2)
+
+  @@index([documentId])
+  @@index([voucherId])
+}
+
+model ExpenseCategory {
+  id         String    @id @default(uuid())
+  businessId String
+  business   Business  @relation(fields: [businessId], references: [id])
+  name       String
+  expenses   Expense[]
+
+  @@unique([businessId, name])
+}
+
+model Expense {
+  id           String          @id @default(uuid())
+  businessId   String
+  business     Business        @relation(fields: [businessId], references: [id])
+  expenseNo    String
+  date         DateTime        @default(now())
+  categoryId   String
+  category     ExpenseCategory @relation(fields: [categoryId], references: [id])
+  amount       Decimal         @db.Decimal(12, 2)
+  mode         PaymentType     @default(CASH)
+  paidTo       String?
+  note         String?
+  status       InvoiceStatus   @default(ACTIVE)
+  cancelledAt  DateTime?
+  cancelReason String?
+  clientToken  String?         @unique
+  createdAt    DateTime        @default(now())
+
+  @@unique([businessId, expenseNo])
+  @@index([businessId, date])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+  userId     String?
+  entity     String
+  entityId   String
+  action     String
+  detail     Json?
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, entity, entityId])
 }

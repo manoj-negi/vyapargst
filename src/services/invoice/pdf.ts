@@ -26,12 +26,22 @@ async function getBrowser() {
  */
 export async function renderInvoicePdf(templateData: Record<string, unknown>): Promise<Buffer> {
   const templatePath = path.join(__dirname, "../../../views/invoices/pdf.ejs");
-  const business = templateData.business as { logoPath?: string | null } | undefined;
+  const business = templateData.business as { logoPath?: string | null; signaturePath?: string | null } | undefined;
   const html = await ejs.renderFile(templatePath, {
     ...templateData,
-    business: business?.logoPath ? { ...business, logoPath: await inlineImage(business.logoPath) } : business,
+    business: business
+      ? {
+          ...business,
+          logoPath: business.logoPath ? await inlineImage(business.logoPath) : null,
+          signaturePath: business.signaturePath ? await inlineImage(business.signaturePath) : null,
+        }
+      : business,
   });
+  return renderHtmlToPdf(html);
+}
 
+/** Renders a complete HTML page to an A4 PDF; the page's own @page rule sets size and margins. */
+export async function renderHtmlToPdf(html: string): Promise<Buffer> {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {

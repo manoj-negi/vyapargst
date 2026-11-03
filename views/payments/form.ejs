@@ -1,0 +1,102 @@
+<%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
+<% function inr(n) { return '₹' + Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+   var alloc = values.alloc || {}; %>
+
+<div class="card p-4" style="max-width: 820px;">
+  <h5 class="fw-bold mb-1"><%= title %></h5>
+  <p class="small text-muted mb-3"><%= direction === 'IN' ? 'Money received from a party (customer payment, or a supplier refunding a debit note).' : 'Money paid to a party (supplier payment, or a refund against a credit note).' %></p>
+
+  <% if (errors && errors.length) { %>
+    <div class="alert alert-danger py-2 small"><ul class="mb-0 ps-3"><% errors.forEach(function(e) { %><li><%= e %></li><% }) %></ul></div>
+  <% } %>
+
+  <form method="POST" action="/payments" id="paymentForm">
+    <input type="hidden" name="direction" value="<%= direction %>">
+    <input type="hidden" name="clientToken" value="<%= values.clientToken %>">
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label small fw-semibold">Party *</label>
+        <select name="partyId" class="form-select" required onchange="location.href='/payments/new?direction=<%= direction %>&partyId=' + encodeURIComponent(this.value)">
+          <option value="">Select party</option>
+          <% parties.forEach(function(p) { %><option value="<%= p.id %>" <%= values.partyId === p.id ? 'selected' : '' %>><%= p.name %><%= p.section ? ' (' + p.section + ')' : '' %></option><% }) %>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Date</label>
+        <input type="date" name="date" class="form-control" value="<%= typeof values.date === 'string' ? values.date : new Date(values.date).toISOString().slice(0,10) %>">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Amount *</label>
+        <input type="number" name="amount" id="amountInput" class="form-control" min="0.01" step="0.01" required value="<%= values.amount || '' %>">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Mode *</label>
+        <select name="mode" class="form-select">
+          <% [['CASH','Cash'],['UPI','UPI'],['BANK_TRANSFER','Bank Transfer'],['CARD','Card'],['OTHER','Other']].forEach(function(m) { %>
+            <option value="<%= m[0] %>" <%= values.mode === m[0] ? 'selected' : '' %>><%= m[1] %></option>
+          <% }) %>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Reference (UTR / cheque no.)</label>
+        <input type="text" name="reference" class="form-control" maxlength="60" value="<%= values.reference || '' %>">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Note</label>
+        <input type="text" name="note" class="form-control" maxlength="300" value="<%= values.note || '' %>">
+      </div>
+    </div>
+
+    <% if (values.partyId) { %>
+    <div class="mt-4">
+      <div class="d-flex gap-3 align-items-center mb-2">
+        <span class="fw-semibold small">Settle against</span>
+        <label class="form-check mb-0 small"><input class="form-check-input" type="radio" name="allocationMode" value="AUTO" <%= values.allocationMode !== 'MANUAL' ? 'checked' : '' %>> Oldest bills first</label>
+        <label class="form-check mb-0 small"><input class="form-check-input" type="radio" name="allocationMode" value="MANUAL" <%= values.allocationMode === 'MANUAL' ? 'checked' : '' %>> Choose amounts</label>
+      </div>
+      <% if (openDocs.length === 0) { %>
+        <div class="small text-muted">No unsettled documents for this party. The full amount will be kept as an advance on the party's account.</div>
+      <% } else { %>
+      <table class="table table-app mb-0 small">
+        <thead><tr><th>Date</th><th>Document</th><th class="text-end">Total</th><th class="text-end">Balance</th><th style="width:150px">Settle (₹)</th></tr></thead>
+        <tbody>
+          <% openDocs.forEach(function(d) { %>
+          <tr>
+            <td><%= new Date(d.invoiceDate).toLocaleDateString('en-IN') %></td>
+            <td><%= d.label %> <%= d.invoiceNo %></td>
+            <td class="text-end"><%= inr(d.total) %></td>
+            <td class="text-end"><%= inr(d.balance) %></td>
+            <td><input type="number" name="alloc[<%= d.id %>]" class="form-control form-control-sm alloc-input" min="0" step="0.01" max="<%= Number(d.balance) %>" value="<%= alloc[d.id] || '' %>"></td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+      <div class="small text-muted mt-1">Any amount not settled against a document stays on the party's account as an advance.</div>
+      <% } %>
+    </div>
+    <% } %>
+
+    <div class="mt-4 d-flex gap-2">
+      <button type="submit" class="btn btn-primary-app px-4" data-shortcut-save>Save Payment</button>
+      <a href="/payments?direction=<%= direction %>" class="btn btn-outline-secondary px-4">Cancel</a>
+    </div>
+  </form>
+</div>
+<script>
+  (function () {
+    var form = document.getElementById('paymentForm');
+    form.addEventListener('submit', function (e) {
+      if (form.dataset.submitting === '1') { e.preventDefault(); return; }
+      form.dataset.submitting = '1';
+      form.querySelectorAll('[type=submit]').forEach(function (b) { b.disabled = true; b.textContent = 'Saving…'; });
+    });
+    // Typing an amount against a bill switches to manual settlement.
+    form.querySelectorAll('.alloc-input').forEach(function (input) {
+      input.addEventListener('input', function () {
+        var manual = form.querySelector('input[name=allocationMode][value=MANUAL]');
+        if (manual) manual.checked = true;
+      });
+    });
+  })();
+</script>
+<%- include('../partials/layout-end') %>

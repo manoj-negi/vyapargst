@@ -1,0 +1,43 @@
+<%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
+<% var qs = 'from=' + encodeURIComponent(filters.from) + '&to=' + encodeURIComponent(filters.to) + '&productId=' + encodeURIComponent(filters.productId);
+   var numeric = report.columns.map(function(c) { return /₹|Qty|Stock|Rate/i.test(c); }); %>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h5 class="fw-bold mb-0"><%= report.title %></h5>
+    <div class="small text-muted"><%= period %></div>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="/reports" class="btn btn-sm btn-outline-secondary">All reports</a>
+    <a href="/reports/<%= reportKey %>?<%= qs %>&format=csv" class="btn btn-sm btn-outline-secondary">CSV</a>
+    <a href="/reports/<%= reportKey %>?<%= qs %>&format=pdf" class="btn btn-sm btn-primary-app">PDF</a>
+  </div>
+</div>
+<% if (report.dated || products.length) { %>
+<div class="card p-3 mb-3">
+  <form method="GET" class="row g-2 align-items-end">
+    <% if (report.dated) { %>
+      <div class="col-auto"><label class="form-label small fw-semibold mb-1">From</label><input type="date" name="from" class="form-control form-control-sm" value="<%= filters.from %>"></div>
+      <div class="col-auto"><label class="form-label small fw-semibold mb-1">To</label><input type="date" name="to" class="form-control form-control-sm" value="<%= filters.to %>"></div>
+    <% } %>
+    <% if (products.length) { %>
+      <div class="col-auto"><label class="form-label small fw-semibold mb-1">Item</label>
+        <select name="productId" class="form-select form-select-sm"><option value="">All items</option>
+          <% products.forEach(function(p) { %><option value="<%= p.id %>" <%= filters.productId === p.id ? 'selected' : '' %>><%= p.name %></option><% }) %>
+        </select></div>
+    <% } %>
+    <div class="col-auto"><button class="btn btn-sm btn-primary-app">Apply</button></div>
+  </form>
+</div>
+<% } %>
+<div class="card"><div class="table-scroll">
+  <table class="table table-app mb-0 small">
+    <thead><tr><% report.columns.forEach(function(c, i) { %><th class="<%= numeric[i] ? 'text-end' : '' %>"><%= c %></th><% }) %></tr></thead>
+    <tbody>
+      <% if (report.rows.length === 0) { %><tr><td colspan="<%= report.columns.length %>"><div class="empty-state">No records for this period.</div></td></tr><% } %>
+      <% report.rows.forEach(function(r) { %><tr><% r.forEach(function(cell, i) { %><td class="<%= numeric[i] ? 'text-end' : '' %>"><%= cell === null ? '' : cell %></td><% }) %></tr><% }) %>
+      <% (report.footer || []).forEach(function(r) { %><tr class="fw-semibold table-light"><% r.forEach(function(cell, i) { %><td class="<%= numeric[i] ? 'text-end' : '' %>"><%= cell === null ? '' : cell %></td><% }) %></tr><% }) %>
+    </tbody>
+  </table>
+</div></div>
+<% if (report.note) { %><p class="small text-muted mt-2"><%= report.note %></p><% } %>
+<%- include('../partials/layout-end') %>

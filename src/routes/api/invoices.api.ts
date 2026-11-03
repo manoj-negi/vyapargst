@@ -5,7 +5,7 @@ import { calculateInvoiceTotals, calculateLineItem, isIntraState } from "../../s
 
 export const invoicesApiRouter = Router();
 
-invoicesApiRouter.use(requireBusiness);
+invoicesApiRouter.use("/api", requireBusiness);
 
 const calcItemSchema = z.object({
   quantity: z.coerce.number().min(0),
@@ -23,6 +23,7 @@ const calcSchema = z.object({
     .object({ value: z.coerce.number().min(0).default(0), type: z.enum(["PERCENTAGE", "FIXED"]).default("PERCENTAGE") })
     .optional(),
   manualRoundOff: z.coerce.number().optional(),
+  charges: z.object({ amount: z.coerce.number().min(0).default(0), gstRate: z.coerce.number().min(0).max(100).default(0) }).optional(),
 });
 
 /**
@@ -41,7 +42,10 @@ invoicesApiRouter.post("/api/invoices/calculate", (req, res) => {
   const intra = data.customerState ? isIntraState(business.state, data.customerState) : true;
 
   const validItems = data.items.filter((i) => i.quantity > 0);
-  const lines = validItems.map((item) =>
+  let lines;
+  let totals;
+  try {
+  lines = validItems.map((item) =>
     calculateLineItem({
       quantity: item.quantity,
       unitPrice: item.unitPrice,
@@ -53,12 +57,18 @@ invoicesApiRouter.post("/api/invoices/calculate", (req, res) => {
     })
   );
 
-  const totals = calculateInvoiceTotals({
+  totals = calculateInvoiceTotals({
     lines,
     invoiceDiscount: data.invoiceDiscount,
+    charges: data.charges,
+    isIntraState: intra,
     roundOffMode: data.manualRoundOff !== undefined && !isNaN(data.manualRoundOff) ? "MANUAL" : (business.settings?.roundOffMode || "AUTOMATIC"),
     manualRoundOff: data.manualRoundOff,
   });
+  } catch (err) {
+    if (err instanceof RangeError) return res.status(422).json({ error: err.message });
+    throw err;
+  }
 
   res.json({
     isIntraState: intra,
@@ -72,6 +82,8 @@ invoicesApiRouter.post("/api/invoices/calculate", (req, res) => {
     totals: {
       subtotal: totals.subtotal.toNumber(),
       discount: totals.discount.toNumber(),
+      charges: totals.charges.toNumber(),
+      chargesTax: totals.chargesTax.toNumber(),
       taxableAmount: totals.taxableAmount.toNumber(),
       cgst: totals.cgst.toNumber(),
       sgst: totals.sgst.toNumber(),

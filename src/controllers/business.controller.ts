@@ -51,6 +51,14 @@ const businessSchema = z.object({
     .optional()
     .or(z.literal("")),
   bankAccountHolder: z.string().trim().optional().or(z.literal("")),
+  upiId: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || /^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9.-]{1,63}$/.test(v), "Invalid UPI ID (expected name@bank)")
+    .optional()
+    .or(z.literal("")),
+  upiName: z.string().trim().max(80).optional().or(z.literal("")),
+  invoiceTerms: z.string().trim().max(2000).optional().or(z.literal("")),
 });
 
 export async function showBusinessSetup(req: Request, res: Response) {
@@ -83,7 +91,9 @@ export async function saveBusinessSetup(req: Request, res: Response) {
   }
 
   const data = parsed.data;
-  const logoPath = req.file ? `/uploads/logos/${req.file.filename}` : undefined;
+  const files = (req.files ?? {}) as Record<string, Express.Multer.File[] | undefined>;
+  const logoPath = files.logo?.[0] ? `/uploads/logos/${files.logo[0].filename}` : undefined;
+  const signaturePath = files.signature?.[0] ? `/uploads/logos/${files.signature[0].filename}` : undefined;
 
   const existing = await prisma.business.findFirst({ where: { ownerId: req.session.userId! } });
 
@@ -105,7 +115,11 @@ export async function saveBusinessSetup(req: Request, res: Response) {
     bankAccountNo: data.bankAccountNo || null,
     bankIfsc: data.bankIfsc || null,
     bankAccountHolder: data.bankAccountHolder || null,
+    upiId: data.upiId || null,
+    upiName: data.upiName || null,
+    invoiceTerms: data.invoiceTerms || null,
     ...(logoPath ? { logoPath } : {}),
+    ...(signaturePath ? { signaturePath } : {}),
   };
 
   let business;

@@ -4,6 +4,8 @@ import { prisma } from "../lib/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { toDecimal } from "../lib/decimal";
 import { STANDARD_UNITS, standardShortName } from "../lib/units";
+import { adjustStock } from "../services/stock/stockService";
+import { writeAudit } from "../services/audit/audit";
 
 // Blank form inputs arrive as "" — treat them as "not provided" instead of coercing to 0.
 const blankToUndefined = (v: unknown) => (v === "" || v === null ? undefined : v);
@@ -307,4 +309,37 @@ export async function deleteProduct(req: Request, res: Response) {
   await prisma.product.update({ where: { id: product.id }, data: { isActive: false } });
   req.session.flash = { type: "success", message: "Item removed." };
   res.redirect("/products");
+}
+
+const adjustmentSchema = z.object({
+  direction: z.enum(["ADD", "REDUCE"]),
+  quantity: z.coerce.number().positive("Quantity must be more than 0"),
+  reason: z.string().trim().min(1, "A reason is required").max(200),
+  date: z.preprocess(blankToUndefined, z.coerce.date().optional()),
+});
+
+/** Manual stock correction (damage, recount, etc.) recorded as an ADJUSTMENT movement with its reason. */
+export async function adjustProductStock(req: Request, res: Response) {
+  const business = res.locals.business;
+  const product = await prisma.product.findFirst({ where: { id: req.params.id, businessId: business.id } });
+  if (!product) throw new AppError("Item not found", 404);
+  if (product.isService) throw new AppError("Services do not have stock", 400);
+
+  const parsed = adjustmentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    req.session.flash = { type: "danger", message: parsed.error.errors.map((e) => e.message).join("; ") };
+    return res.redirect(`/products/${product.id}/edit`);
+  }
+  const qty = toDecimal(parsed.data.quantity).times(parsed.data.direction === "REDUCE" ? -1 : 1);
+  try {
+    await prisma.$transaction(async (tx) => {
+      await adjustStock(tx, product.id, qty, parsed.data.reason, parsed.data.date ?? new Date(), business.settings?.negativeStockPolicy ?? "ALLOW_WITH_WARNING");
+      await writeAudit(tx, { businessId: business.id, userId: req.session.userId, entity: "PRODUCT", entityId: product.id, action: "STOCK_ADJUSTMENT", detail: { quantity: qty.toString(), reason: parsed.data.reason } });
+    });
+    req.session.flash = { type: "success", message: `Stock ${parsed.data.direction === "ADD" ? "added" : "reduced"} by ${parsed.data.quantity}.` };
+  } catch (err) {
+    if (!(err instanceof AppError) || err.status >= 500) throw err;
+    req.session.flash = { type: "danger", message: err.message };
+  }
+  res.redirect(`/products/${product.id}/edit`);
 }

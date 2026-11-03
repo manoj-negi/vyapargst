@@ -6,3 +6,5 @@ public/uploads/logos/*
 !public/uploads/logos/.gitkeep
 public/uploads/items/*
 !public/uploads/items/.gitkeep
+.DS_Store
+public/uploads.before-restore-*

@@ -9,14 +9,26 @@
   </div>
   <div class="col-6 col-md-4 col-lg">
     <div class="stat-card">
-      <div class="stat-label">This Month</div>
+      <div class="stat-label">Sales This Month <small>(net of returns)</small></div>
       <div class="stat-value">₹<%= stats.monthSales.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg">
     <div class="stat-card">
-      <div class="stat-label">Outstanding</div>
-      <div class="stat-value text-danger">₹<%= stats.outstanding.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div>
+      <div class="stat-label"><a href="/reports/receivables" class="text-reset">To Receive</a></div>
+      <div class="stat-value text-success">₹<%= stats.outstanding.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-lg">
+    <div class="stat-card">
+      <div class="stat-label"><a href="/reports/payables" class="text-reset">To Pay</a></div>
+      <div class="stat-value text-danger">₹<%= stats.toPay.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-lg">
+    <div class="stat-card">
+      <div class="stat-label">Purchases This Month</div>
+      <div class="stat-value">₹<%= stats.monthPurchases.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg">
@@ -27,7 +39,7 @@
   </div>
   <div class="col-6 col-md-4 col-lg">
     <div class="stat-card">
-      <div class="stat-label">Low Stock</div>
+      <div class="stat-label"><a href="/products?stockStatus=low" class="text-reset">Low Stock</a></div>
       <div class="stat-value <%= stats.lowStock > 0 ? 'text-danger' : '' %>"><%= stats.lowStock %></div>
     </div>
   </div>
@@ -36,7 +48,9 @@
 <div class="d-flex gap-2 mb-4">
   <a href="/invoices/new" class="btn btn-accent"><i class="icon-plus"></i> Add Sale</a>
   <a href="/products/new" class="btn btn-outline-primary"><i class="icon-plus"></i> Add Item</a>
-  <a href="/customers/new" class="btn btn-outline-primary"><i class="icon-plus"></i> Add Customer</a>
+  <a href="/purchases/new" class="btn btn-outline-primary"><i class="icon-plus"></i> Add Purchase</a>
+  <a href="/payments/new?direction=IN" class="btn btn-outline-success"><i class="icon-plus"></i> Payment In</a>
+  <a href="/customers/new" class="btn btn-outline-primary"><i class="icon-plus"></i> Add Party</a>
 </div>
 
 <div class="card">

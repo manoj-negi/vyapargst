@@ -1,0 +1,35 @@
+<%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
+<div class="card p-4" style="max-width: 720px;">
+  <h5 class="fw-bold mb-3">Add Expense</h5>
+  <% if (errors && errors.length) { %>
+    <div class="alert alert-danger py-2 small"><ul class="mb-0 ps-3"><% errors.forEach(function(e) { %><li><%= e %></li><% }) %></ul></div>
+  <% } %>
+  <form method="POST" action="/expenses" onsubmit="if(this.dataset.s){return false;} this.dataset.s=1; this.querySelector('[type=submit]').disabled=true;">
+    <input type="hidden" name="clientToken" value="<%= values.clientToken %>">
+    <div class="row g-3">
+      <div class="col-md-4"><label class="form-label small fw-semibold">Date</label><input type="date" name="date" class="form-control" value="<%= values.date %>"></div>
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Category *</label>
+        <input type="text" name="categoryName" class="form-control" list="expenseCategories" required maxlength="60" value="<%= values.categoryName || '' %>">
+        <datalist id="expenseCategories"><% categoryNames.forEach(function(n) { %><option value="<%= n %>"><% }) %></datalist>
+      </div>
+      <div class="col-md-4"><label class="form-label small fw-semibold">Amount (₹) *</label><input type="number" name="amount" class="form-control" min="0.01" step="0.01" required value="<%= values.amount || '' %>"></div>
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Paid By</label>
+        <select name="mode" class="form-select">
+          <% [['CASH','Cash'],['UPI','UPI'],['BANK_TRANSFER','Bank Transfer'],['CARD','Card'],['OTHER','Other']].forEach(function(m) { %>
+            <option value="<%= m[0] %>" <%= values.mode === m[0] ? 'selected' : '' %>><%= m[1] %></option>
+          <% }) %>
+        </select>
+      </div>
+      <div class="col-md-8"><label class="form-label small fw-semibold">Paid To</label><input type="text" name="paidTo" class="form-control" maxlength="100" value="<%= values.paidTo || '' %>"></div>
+      <div class="col-12"><label class="form-label small fw-semibold">Note</label><input type="text" name="note" class="form-control" maxlength="300" value="<%= values.note || '' %>"></div>
+    </div>
+    <div class="small text-muted mt-2">Expenses here are recorded at the amount paid. For a supplier's GST bill whose input tax you want in the GST summary, enter it as a Purchase Bill instead.</div>
+    <div class="mt-4 d-flex gap-2">
+      <button type="submit" class="btn btn-primary-app px-4" data-shortcut-save>Save Expense</button>
+      <a href="/expenses" class="btn btn-outline-secondary px-4">Cancel</a>
+    </div>
+  </form>
+</div>
+<%- include('../partials/layout-end') %>
