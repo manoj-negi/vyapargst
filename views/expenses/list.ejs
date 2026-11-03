@@ -37,7 +37,7 @@
               <td class="num fw-semibold"><%= inr(e.amount) %></td>
               <td class="text-end">
                 <% if (!cancelled) { %>
-                <form method="POST" action="/expenses/<%= e.id %>/cancel" class="m-0" data-confirm="Cancel expense <%= e.expenseNo %> (<%= inr(e.amount) %>)? It stays on record as cancelled." data-confirm-title="Cancel expense" data-confirm-label="Cancel expense" data-confirm-reason="reason">
+                <form method="POST" action="/expenses/<%= e.id %>/cancel" class="m-0" data-confirm="Cancel expense <%= e.expenseNo %> (<%= inr(e.amount) %>)? It stays on record as cancelled." data-confirm-title="Cancel expense" data-confirm-label="Cancel expense" data-confirm-cancel="Keep expense" data-confirm-busy="Cancelling…" data-confirm-reason="reason">
                   <button class="btn btn-sm btn-outline-danger btn-icon" title="Cancel <%= e.expenseNo %>" aria-label="Cancel <%= e.expenseNo %>"><i class="icon-ban"></i></button>
                 </form>
                 <% } %>

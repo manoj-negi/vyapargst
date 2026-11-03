@@ -257,7 +257,7 @@
         <% if (!product.isService && Number(product.currentStock) <= Number(product.minStock)) { %><div class="kpi-sub text-danger">At or below the low-stock level (<%= qty(product.minStock) %>)</div><% } %>
       </div>
       <% if (!product.isService) { %>
-      <form method="POST" action="/products/<%= product.id %>/adjust-stock" class="panel-footer" data-confirm="Record this stock adjustment? It is added to the item's stock history." data-confirm-label="Adjust stock" data-confirm-tone="primary">
+      <form method="POST" action="/products/<%= product.id %>/adjust-stock" class="panel-footer">
         <div class="fw-semibold small mb-2">Adjust stock</div>
         <div class="d-flex gap-2 mb-2">
           <select name="direction" class="form-select form-select-sm" style="max-width:104px" aria-label="Add or reduce"><option value="ADD">Add</option><option value="REDUCE">Reduce</option></select>

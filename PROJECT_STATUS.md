@@ -330,3 +330,55 @@ At your request, existing invoices now show the section they were issued with.
 - **Result on the real database:** 34 invoices filled (GA 16, Retail Asset Hub 12, HRM 5, Insurance Section 1). Totals, balances, payments, stock and every customer record are byte-identical before and after.
 - **Audit and undo:** each change has an `AuditLog` row (action `BACKFILL_DEPARTMENT`). To undo, set `department` back to NULL for those entity ids. Running the script without `--apply` only previews.
 - **Printout change:** these invoices now print "SECTION / DEPARTMENT: HRM" instead of "SECTION: HRM". The value is the same; only the label differs.
+
+## 11. In-app dialogs and unsaved-changes protection (branch `custom-dialogs`, 2026-11-03)
+
+Built on `invoice-department`. There are no database or calculation changes.
+
+**Audit.** The only native popup left was a `window.confirm()` fallback in `app.js`; it has been removed. Leaving a changed form used the browser's own `beforeunload` popup even for clicks inside the app. The invoice "Cancel" dialog and the payment dialog submitted the whole page, so a refusal (for example "has payments, cancel those first") only appeared as a toast after the dialog had closed.
+
+**Shared dialog: `public/js/dialogs.js` (`AppDialog`)**
+- **Types:** `confirm` (optional required-reason field and an `action` run while the dialog shows progress), `alert` (errors) and `unsaved`.
+- **Look:** title, short message, a tone icon in a coloured circle, explicit button labels ("Cancel sale invoice", "Keep sale invoice", "Discard changes"), and red styling for destructive actions.
+- **Layout:** centred, at most 440px wide, rounded with a soft shadow and a dimmed backdrop. On phones the buttons stack full width with the safe action at the bottom. Long content scrolls while the buttons stay visible.
+- **Behaviour:**
+  - clicking the backdrop does nothing; Esc cancels
+  - focus moves into the dialog, Tab stays inside, and focus returns to where it was afterwards
+  - destructive confirmations start on the safe button, and reason dialogs on the reason field
+  - while an action runs, both buttons are disabled and Esc is ignored
+  - if the action fails, the dialog stays open with the server's message, and nothing else happens
+  - cancelling never runs the action and never clears anything
+
+**Wiring (all to existing actions)**
+- `form[data-confirm]` forms: remove item, delete HSN code, disable tax rate, cancel invoice/estimate/return/purchase (with reason), cancel payment (with reason), cancel expense (with reason). Each is sent in the background; success continues to the page the server returns, with its toast.
+- `form[data-dialog-form]` dialogs (record payment, add/edit HSN code) are also sent in the background, with errors shown inside the dialog.
+- Server side (`src/app.ts`): requests with `X-Dialog: 1` get `{ redirect }` or `422 { error }` instead of a redirect. Controllers are unchanged.
+- The stock adjustment no longer asks for confirmation (routine, and already requires a reason). The new customer, new item, payment and HSN dialogs ignore backdrop clicks, so typed data is not lost by accident.
+- Messages: success and info appear as toasts; error messages after a redirect (for example "A 18% tax rate already exists") open an error dialog instead of a toast that disappears. Field errors stay inline beside the field.
+
+**Unsaved changes (`app.js`, forms with `data-dirty-guard`)**
+- **When it counts as unsaved:** the form's current values (FormData, file names and sizes) differ from what the page loaded with. Typing and then undoing doesn't count. A form re-shown after a failed save counts as unsaved, because those values aren't stored yet. Submitting clears the state.
+- **In-app navigation:** links (sidebar, Cancel, back links), other forms such as Logout, the Alt+I/R/P shortcuts, and changing the party on Payment In/Out (when anything else was typed) show the "Unsaved changes" dialog. "Keep editing" stays with every value intact; "Discard changes" continues to the original destination. The native warning never appears on top.
+- **Back/Forward:** when a form first becomes unsaved, one history entry is added for the same page. Back then shows the dialog; Keep editing stays, Discard goes to the real previous page. Saving removes that entry first, so Back after a save goes where you expect. A page restored from the browser's cache after a discard or a save reloads fresh instead of showing old values as unsaved. Side effect: once a form has unsaved changes, any Forward history from that page is cleared (normal browser behaviour when a page adds a history entry).
+- **Browser's own warning:** refresh, closing the tab, typing another address and leaving the site still show the browser's `beforeunload` warning, which browsers don't allow to be restyled.
+
+**Checks**
+- Type check and build pass; unit tests 18/18 and integration tests 18/18.
+- No `alert(`, `confirm(` or `prompt(` remain in `public/js` or `views`. All main pages return 200.
+- Browser suite, 34 checks on the test copy, all passing:
+  - a clean form leaves without asking
+  - the custom dialog's title, message and buttons, with no native warning alongside
+  - default focus, focus trap and focus return, backdrop clicks ignored, Esc
+  - Keep editing keeps values; Discard goes to the destination; undone typing doesn't count
+  - Back shows the dialog (both choices); Forward shows a fresh form
+  - successful save: no prompt, a toast, and Back is clean; failed save keeps the values and still asks
+  - refresh and a typed address get the native warning; Logout and Alt+I ask first
+  - cancelling an invoice that has payments: danger styling, reason required, server refusal shown inside the open dialog, invoice untouched
+  - confirmed cancel with a double click runs once (database: one audit row, one reversal per line)
+  - payment dialog keeps its server error and ignores backdrop clicks
+  - error flash appears as a dialog; dialog fits a 390px screen
+- The earlier invoice-entry flow (keyboard entry, new item mid-invoice, Save & print sending `after=print` once) and the department flow were re-run and pass.
+- Bugs found while testing and fixed:
+  - Quick-add dialogs (new customer or item) wrongly triggered the unsaved prompt.
+  - A discarded or saved form came back with its old values when restored from the browser's cache.
+  - A template error on the invoice detail page left over from removing the old cancel dialog.

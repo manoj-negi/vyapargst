@@ -262,12 +262,12 @@
 </template>
 
 <%# Kept outside #invoiceForm — HTML forms cannot be nested. %>
-<div class="modal fade" id="newCustomerModal" tabindex="-1">
+<div class="modal fade" id="newCustomerModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="newCustomerTitle">
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <form id="newCustomerForm" novalidate>
         <div class="modal-header">
-          <h2 class="modal-title">New <%= config.partyLabel.toLowerCase() %></h2>
+          <h2 class="modal-title" id="newCustomerTitle">New <%= config.partyLabel.toLowerCase() %></h2>
           <input type="hidden" name="partyType" value="<%= isPurchase ? 'SUPPLIER' : 'CUSTOMER' %>">
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
@@ -285,7 +285,7 @@
   </div>
 </div>
 
-<div class="modal fade" id="newItemModal" tabindex="-1" aria-labelledby="newItemTitle">
+<div class="modal fade" id="newItemModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="newItemTitle">
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
     <div class="modal-content">
       <form id="newItemForm" novalidate>

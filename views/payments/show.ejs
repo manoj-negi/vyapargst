@@ -6,7 +6,7 @@
     badge: cancelled ? '<span class="status-badge status-cancelled">Cancelled</span>' : '<span class="status-badge ' + (voucher.direction === 'IN' ? 'status-paid' : 'status-unpaid') + '">' + (voucher.direction === 'IN' ? 'Received' : 'Paid') + '</span>',
     subtitle: (voucher.party ? voucher.party.name + ' · ' : '') + fdate(voucher.date) + ' · ' + inr(voucher.amount),
     back: { href: '/payments?direction=' + voucher.direction, label: 'Payments', key: '/payments' },
-    actions: cancelled ? null : '<form method="POST" action="/payments/' + voucher.id + '/cancel" class="m-0" data-confirm="The payment stays on record as cancelled, and the bills it settled become unpaid again by these amounts." data-confirm-title="Cancel ' + voucher.voucherNo + '?" data-confirm-label="Cancel payment" data-confirm-reason="reason"><button class="btn btn-outline-danger"><i class="icon-ban"></i> Cancel payment</button></form>'
+    actions: cancelled ? null : '<form method="POST" action="/payments/' + voucher.id + '/cancel" class="m-0" data-confirm="The payment stays on record as cancelled, and the bills it settled become unpaid again by these amounts." data-confirm-title="Cancel ' + voucher.voucherNo + '?" data-confirm-label="Cancel payment" data-confirm-cancel="Keep payment" data-confirm-busy="Cancelling…" data-confirm-reason="reason" data-confirm-reason-placeholder="e.g. Recorded against the wrong party"><button class="btn btn-outline-danger"><i class="icon-ban"></i> Cancel payment</button></form>'
   }) %>
   <% if (cancelled) { %><div class="alert alert-secondary"><strong>Cancelled</strong> <%= voucher.cancelledAt ? 'on ' + fdate(voucher.cancelledAt) : '' %><%= voucher.cancelReason ? ' — ' + voucher.cancelReason : '' %>.</div><% } %>
   <div class="panel">

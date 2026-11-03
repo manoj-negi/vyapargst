@@ -24,7 +24,7 @@
   if (!cancelled) {
     if (returnBase) more += '<li><a class="dropdown-item" href="' + returnBase + '/new?against=' + invoice.id + '"><i class="icon-undo-2"></i> ' + (config.docType === 'SALE_INVOICE' ? 'Sale return (credit note)' : 'Purchase return (debit note)') + '</a></li>';
     if (more) more += '<li><hr class="dropdown-divider"></li>';
-    more += '<li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#cancelModal"><i class="icon-ban"></i> Cancel ' + config.label.toLowerCase() + '</button></li>';
+    more += '<li><button type="submit" form="cancelDocForm" class="dropdown-item text-danger"><i class="icon-ban"></i> Cancel ' + config.label.toLowerCase() + '…</button></li>';
   }
   if (more) {
     acts += '<div class="dropdown"><button class="btn btn-outline-secondary btn-icon" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions" title="More actions"><i class="icon-ellipsis"></i></button><ul class="dropdown-menu dropdown-menu-end">' + more + '</ul></div>';
@@ -75,16 +75,17 @@
 </div>
 
 <% if (settles && !cancelled) { %>
-<div class="modal fade no-print" id="paymentModal" tabindex="-1">
+<div class="modal fade no-print" id="paymentModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="paymentModalTitle">
   <div class="modal-dialog">
     <div class="modal-content">
-      <form method="POST" action="<%= config.basePath %>/<%= invoice.id %>/payment">
+      <form method="POST" action="<%= config.basePath %>/<%= invoice.id %>/payment" data-dialog-form>
         <input type="hidden" name="clientToken" value="<%= paymentToken %>">
         <div class="modal-header">
-          <h2 class="modal-title"><%= config.settlementDirection === 'IN' ? 'Receive payment' : 'Make payment' %> · <%= invoice.invoiceNo %></h2>
+          <h2 class="modal-title" id="paymentModalTitle"><%= config.settlementDirection === 'IN' ? 'Receive payment' : 'Make payment' %> · <%= invoice.invoiceNo %></h2>
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
+          <div class="alert alert-danger d-none" role="alert" tabindex="-1" data-dialog-error></div>
           <div class="mb-3">
             <label class="form-label" for="payAmount">Amount</label>
             <div class="price-pair w-money"><span class="rupee">₹</span><input type="number" id="payAmount" name="amount" class="form-control" min="0.01" step="0.01" max="<%= Number(invoice.balance) %>" value="<%= Number(invoice.balance) %>" required></div>
@@ -122,28 +123,14 @@
 <% } %>
 
 <% if (!cancelled) { %>
-<div class="modal fade no-print" id="cancelModal" tabindex="-1">
-  <div class="modal-dialog">
-    <div class="modal-content">
-      <form method="POST" action="<%= config.basePath %>/<%= invoice.id %>/cancel">
-        <div class="modal-header">
-          <h2 class="modal-title">Cancel <%= config.label.toLowerCase() %> <%= invoice.invoiceNo %>?</h2>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-        </div>
-        <div class="modal-body small">
-          <p>The <%= config.label.toLowerCase() %> stays on record (marked cancelled) and its number is not reused. Stock and party balance effects are reversed.
-          <% if (activeAllocations.length) { %><strong class="text-danger">It has payments recorded — cancel those payments first.</strong><% } %></p>
-          <label class="form-label" for="cancelReason">Reason <span class="req">*</span></label>
-          <input type="text" id="cancelReason" name="reason" class="form-control" maxlength="200" required placeholder="e.g. Entered twice by mistake">
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep it</button>
-          <button type="submit" class="btn btn-danger" <%= activeAllocations.length ? 'disabled' : '' %>>Cancel <%= config.label.toLowerCase() %></button>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
+<form id="cancelDocForm" method="POST" action="<%= config.basePath %>/<%= invoice.id %>/cancel" class="d-none"
+      data-confirm="<%= config.label %> <%= invoice.invoiceNo %> stays on record as cancelled and its number is not reused. Its stock and party-balance effects are reversed.<%= activeAllocations.length ? ' It has payments recorded, which must be cancelled first.' : '' %>"
+      data-confirm-title="Cancel <%= config.label.toLowerCase() %> <%= invoice.invoiceNo %>?"
+      data-confirm-label="Cancel <%= config.label.toLowerCase() %>"
+      data-confirm-cancel="Keep <%= config.label.toLowerCase() %>"
+      data-confirm-busy="Cancelling…"
+      data-confirm-reason="reason"
+      data-confirm-reason-placeholder="e.g. Entered twice by mistake"></form>
 <% } %>
 
 <%- include('../partials/layout-end') %>

@@ -99,7 +99,7 @@
               <td>
                 <div class="row-actions">
                   <a href="/products/<%= p.id %>/edit" class="btn btn-sm btn-outline-secondary">Edit</a>
-                  <form method="POST" action="/products/<%= p.id %>/delete" class="m-0" data-confirm="Remove “<%= p.name %>” from your item list? It stays on past invoices and its history is kept." data-confirm-title="Remove item" data-confirm-label="Remove item">
+                  <form method="POST" action="/products/<%= p.id %>/delete" class="m-0" data-confirm="Remove “<%= p.name %>” from your item list? It stays on past invoices and its history is kept." data-confirm-title="Remove item?" data-confirm-label="Remove item" data-confirm-cancel="Keep item" data-confirm-busy="Removing…">
                     <button type="submit" class="btn btn-sm btn-outline-danger btn-icon" title="Remove <%= p.name %>" aria-label="Remove <%= p.name %>"><i class="icon-trash-2"></i></button>
                   </form>
                 </div>

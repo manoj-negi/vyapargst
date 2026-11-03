@@ -102,10 +102,19 @@
     var form = document.getElementById('paymentForm');
     var party = document.getElementById('payParty');
     // Reload with the chosen party to list their open bills (pick the party first, then the amount)
+    var initialParty = party.value;
     party.addEventListener('change', function () {
-      var p = new URLSearchParams({ direction: '<%= direction %>', partyId: party.value });
-      form.dataset.clean = '1';
-      location.href = '/payments/new?' + p.toString();
+      var url = '/payments/new?' + new URLSearchParams({ direction: '<%= direction %>', partyId: party.value }).toString();
+      // Only the party changed: reload without asking. Anything else typed: ask before it is lost.
+      var chosen = party.value;
+      party.value = initialParty;
+      var otherChanges = window.AppNav.isDirty();
+      party.value = chosen;
+      if (!otherChanges) { window.AppNav.leave(url); return; }
+      window.AppDialog.unsaved().then(function (discard) {
+        if (discard) window.AppNav.leave(url);
+        else party.value = initialParty;
+      });
     });
     var amount = document.getElementById('amountInput');
     var inputs = form.querySelectorAll('.alloc-input');

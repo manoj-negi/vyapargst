@@ -30,68 +30,222 @@
     document.addEventListener("keydown", function (e) { if (e.key === "Escape") shell.classList.remove("mobile-open"); });
   }
 
-  /* ---------- Confirmation dialog for consequential actions ----------
-     <form data-confirm="Delete this item?" data-confirm-label="Delete" [data-confirm-reason="reason"]>
-     With data-confirm-reason, the dialog asks for a reason and puts it in that field of the form. */
-  var modalEl = document.getElementById("confirmModal");
-  var confirmModal = modalEl && window.bootstrap ? new bootstrap.Modal(modalEl) : null;
-  var pending = null;
-  function askConfirm(form, submitter) {
-    if (!confirmModal) return window.confirm(form.dataset.confirm);
-    pending = { form: form, submitter: submitter };
-    document.getElementById("confirmModalTitle").textContent = form.dataset.confirmTitle || "Please confirm";
-    document.getElementById("confirmModalMessage").textContent = form.dataset.confirm;
-    var ok = document.getElementById("confirmModalOk");
-    ok.textContent = form.dataset.confirmLabel || "Confirm";
-    ok.className = "btn " + (form.dataset.confirmTone === "primary" ? "btn-primary" : "btn-danger");
-    var reasonWrap = document.getElementById("confirmModalReasonWrap");
-    var reason = document.getElementById("confirmModalReason");
-    reasonWrap.classList.toggle("d-none", !form.dataset.confirmReason);
-    reason.value = "";
-    reason.classList.remove("is-invalid");
-    confirmModal.show();
-    return false;
+  /* ---------- Unsaved changes: <form data-dirty-guard> ----------
+     A form is "dirty" only when its values differ from what the page loaded with (or when the
+     server re-rendered it after a failed save, so the typed values are not stored yet).
+     Internal links, other forms, shortcuts and Back/Forward ask through the in-app dialog;
+     refresh, closing the tab and leaving the site keep the browser's own warning. */
+  var guarded = Array.prototype.slice.call(document.querySelectorAll("form[data-dirty-guard]"));
+  var serverRejected = !!document.querySelector("[data-form-errors]");
+
+  function snapshot(form) {
+    var parts = [];
+    new FormData(form).forEach(function (value, key) {
+      if (key === "clientToken") return;
+      parts.push(key + "=" + (value instanceof File ? value.name + ":" + value.size : value));
+    });
+    return parts.join("&");
   }
-  if (modalEl) {
-    modalEl.addEventListener("shown.bs.modal", function () {
-      var reason = document.getElementById("confirmModalReason");
-      (pending && pending.form.dataset.confirmReason ? reason : document.getElementById("confirmModalOk")).focus();
+  guarded.forEach(function (form) {
+    form._initialState = snapshot(form);
+  });
+  // A failed save re-renders the form with the typed values, which are still not saved
+  if (serverRejected) guarded.forEach(function (form) { form._unsavedFromServer = true; });
+
+  var leaving = false; // set once a save or an approved navigation is under way
+  function isDirty(form) {
+    return !leaving && (form._unsavedFromServer || snapshot(form) !== form._initialState);
+  }
+  function anyDirty() { return guarded.some(isDirty); }
+  function allowLeave() { leaving = true; }
+  // Discarded or already-submitted edits must not come back as "unsaved" if the browser later
+  // restores this page from its cache; such a page is reloaded fresh instead
+  var DISCARD_KEY = "discarded:" + location.pathname + location.search;
+  function discardAndLeave() {
+    allowLeave();
+    try { sessionStorage.setItem(DISCARD_KEY, "1"); } catch (e) {}
+  }
+
+  // Back/Forward: once a form becomes dirty, add one history entry for this same page, so the
+  // browser's Back lands here first and the app can ask before really leaving.
+  var armed = false;
+  var pendingSubmit = null;
+  function arm() {
+    if (armed || leaving || !anyDirty()) return;
+    armed = true;
+    history.pushState({ appGuard: true }, "", location.href);
+  }
+  guarded.forEach(function (form) {
+    form.addEventListener("input", arm);
+    form.addEventListener("change", arm);
+  });
+  if (serverRejected && guarded.length) arm();
+
+  window.addEventListener("popstate", function () {
+    if (!armed) return;
+    if (pendingSubmit) {
+      // We stepped back over our own entry on purpose before saving; now submit for real
+      var p = pendingSubmit;
+      pendingSubmit = null;
+      armed = false;
+      if (p.form.requestSubmit) p.form.requestSubmit(p.submitter || undefined); else p.form.submit();
+      return;
+    }
+    if (!anyDirty()) { armed = false; history.back(); return; }
+    window.AppDialog.unsaved().then(function (discard) {
+      if (discard) { armed = false; discardAndLeave(); history.back(); }
+      else history.pushState({ appGuard: true }, "", location.href); // stay, and keep guarding
     });
-    document.getElementById("confirmModalReason").addEventListener("keydown", function (e) {
-      if (e.key === "Enter") { e.preventDefault(); document.getElementById("confirmModalOk").click(); }
+  });
+
+  /** Navigate inside the app, asking first if there are unsaved changes. */
+  function guardedNavigate(url) {
+    if (!anyDirty()) { location.href = url; return; }
+    window.AppDialog.unsaved().then(function (discard) {
+      if (!discard) return;
+      discardAndLeave();
+      // Replace our extra history entry so Back from the destination returns to the real previous page
+      if (armed) location.replace(url); else location.href = url;
     });
-    document.getElementById("confirmModalOk").addEventListener("click", function () {
-      if (!pending) return;
-      var form = pending.form;
-      if (form.dataset.confirmReason) {
-        var reason = document.getElementById("confirmModalReason");
-        if (!reason.value.trim()) { reason.classList.add("is-invalid"); reason.focus(); return; }
-        var field = form.querySelector('[name="' + form.dataset.confirmReason + '"]');
-        if (!field) { field = document.createElement("input"); field.type = "hidden"; field.name = form.dataset.confirmReason; form.appendChild(field); }
-        field.value = reason.value.trim();
-      }
-      form.dataset.confirmed = "1";
-      var submitter = pending.submitter;
-      pending = null;
-      confirmModal.hide();
-      if (form.requestSubmit) form.requestSubmit(submitter || undefined); else form.submit();
+  }
+  window.AppNav = {
+    go: guardedNavigate,
+    isDirty: anyDirty,
+    /** Leave without asking (the caller has already decided nothing would be lost). */
+    leave: function (url) { discardAndLeave(); if (armed) location.replace(url); else location.href = url; },
+  };
+
+  document.addEventListener("click", function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a || a.target === "_blank" || a.hasAttribute("download") || a.hasAttribute("data-no-guard")) return;
+    var href = a.getAttribute("href");
+    if (!href || href.charAt(0) === "#" || /^(javascript|mailto|tel):/i.test(href)) {
+      if (/^javascript:history\.back\(\)/i.test(href || "") && anyDirty()) { e.preventDefault(); window.AppDialog.unsaved().then(function (d) { if (d) { discardAndLeave(); history.go(armed ? -2 : -1); } }); }
+      return;
+    }
+    if (a.origin !== location.origin || !anyDirty()) return;
+    e.preventDefault();
+    guardedNavigate(a.href);
+  }, true);
+
+  window.addEventListener("beforeunload", function (e) {
+    if (anyDirty()) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  /* ---------- Dialog-driven actions ----------
+     <form data-confirm="Message" data-confirm-title data-confirm-label data-confirm-tone="danger|primary"
+           [data-confirm-reason="fieldName" data-confirm-reason-label]>
+       asks first, then runs the form's real action in the background; a refusal is shown in the
+       dialog (which stays open), success continues to the page the server sends back.
+     <form data-dialog-form> inside a modal: submitted in the background, errors shown inside it. */
+  function sendForm(form, submitter, extra) {
+    var data;
+    try { data = new FormData(form, submitter || undefined); } catch (err) {
+      // Older browsers: no submitter argument, so add the clicked button's value by hand
+      data = new FormData(form);
+      if (submitter && submitter.name) data.append(submitter.name, submitter.value);
+    }
+    Object.keys(extra || {}).forEach(function (k) { data.set(k, extra[k]); });
+    var body = form.enctype === "multipart/form-data" ? data : new URLSearchParams(data);
+    return fetch(form.action, {
+      method: "POST",
+      body: body,
+      credentials: "same-origin",
+      headers: { "X-Dialog": "1", Accept: "application/json" },
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (json) {
+        if (!res.ok) throw new Error(json.error || (json.errors && json.errors.join(" ")) || "The action could not be completed (" + res.status + ").");
+        allowLeave();
+        location.href = json.redirect || location.href;
+        return { navigating: true };
+      });
+    }, function () {
+      throw new Error("Could not reach the server. Check the connection and try again; nothing was changed.");
     });
   }
 
-  /* ---------- Submit handling: confirm, keep the clicked button's value, show progress, block repeats ---------- */
+  function confirmAction(form, submitter) {
+    var d = form.dataset;
+    window.AppDialog.confirm({
+      title: d.confirmTitle || "Please confirm",
+      message: d.confirm,
+      tone: d.confirmTone || "danger",
+      icon: d.confirmTone === "primary" ? "primary" : "danger",
+      confirmLabel: d.confirmLabel || "Confirm",
+      cancelLabel: d.confirmCancel || "Go back",
+      busyLabel: d.confirmBusy,
+      reason: d.confirmReason ? { label: d.confirmReasonLabel || "Reason", placeholder: d.confirmReasonPlaceholder || "", maxLength: 200 } : null,
+      action: function (reason) {
+        var extra = {};
+        if (d.confirmReason) extra[d.confirmReason] = reason;
+        return sendForm(form, submitter, extra);
+      },
+    });
+  }
+
+  function submitDialogForm(form, submitter) {
+    var box = form.querySelector("[data-dialog-error]");
+    var buttons = form.querySelectorAll('button[type="submit"], button:not([type])');
+    var label = submitter ? submitter.innerHTML : "";
+    if (box) box.classList.add("d-none");
+    buttons.forEach(function (b) { b.disabled = true; });
+    if (submitter) submitter.innerHTML = '<span class="spinner-border" aria-hidden="true"></span> Saving…';
+    // Keep the dialog from closing while it saves
+    var modalEl = form.closest(".modal");
+    function block(ev) { ev.preventDefault(); }
+    if (modalEl) modalEl.addEventListener("hide.bs.modal", block);
+    sendForm(form, submitter).catch(function (err) {
+      if (modalEl) modalEl.removeEventListener("hide.bs.modal", block);
+      buttons.forEach(function (b) { b.disabled = false; });
+      if (submitter) submitter.innerHTML = label;
+      if (box) { box.textContent = err.message; box.classList.remove("d-none"); box.focus(); }
+      else window.AppDialog.alert({ title: "Not saved", message: err.message });
+    });
+  }
+
+  /* ---------- Submit handling ---------- */
   document.addEventListener("submit", function (e) {
     var form = e.target;
     if (!(form instanceof HTMLFormElement)) return;
-    if (form.dataset.confirm && form.dataset.confirmed !== "1") {
+    var method = (form.getAttribute("method") || "get").toLowerCase();
+
+    if (form.dataset.bypass === "1") {
+      delete form.dataset.bypass;
+    } else if (form.hasAttribute("data-dialog-form")) {
       e.preventDefault();
-      askConfirm(form, e.submitter);
+      submitDialogForm(form, e.submitter);
+      return;
+    } else if (form.dataset.confirm) {
+      e.preventDefault();
+      confirmAction(form, e.submitter);
+      return;
+    } else if (guarded.indexOf(form) === -1 && form.hasAttribute("action") && anyDirty()) {
+      // Another form on the page (logout, filters, stock adjustment…) would leave unsaved edits behind.
+      // Forms without an action (quick-add dialogs) are handled by script and never leave the page.
+      e.preventDefault();
+      var other = e.submitter;
+      window.AppDialog.unsaved().then(function (discard) {
+        if (!discard) return;
+        discardAndLeave();
+        form.dataset.bypass = "1";
+        if (form.requestSubmit) form.requestSubmit(other || undefined); else form.submit();
+      });
+      return;
+    } else if (guarded.indexOf(form) !== -1 && armed) {
+      // Remove our extra history entry first, so after saving Back goes to the real previous page
+      e.preventDefault();
+      pendingSubmit = { form: form, submitter: e.submitter };
+      history.back();
       return;
     }
-    delete form.dataset.confirmed;
-    if ((form.method || "").toLowerCase() !== "post" || form.hasAttribute("data-no-loading")) return;
+
+    if (method !== "post" || form.hasAttribute("data-no-loading")) return;
     if (form.dataset.submitting === "1") { e.preventDefault(); return; }
     form.dataset.submitting = "1";
-    form.dataset.clean = "1";
+    allowLeave();
+    // If the browser later restores this page from its cache, reload it: the values were submitted
+    if (guarded.indexOf(form) !== -1) { try { sessionStorage.setItem(DISCARD_KEY, "1"); } catch (err) {} }
     // Disable only after the browser has built the form data, so the clicked button's
     // name/value (e.g. after=print) is still sent exactly once
     setTimeout(function () {
@@ -104,25 +258,27 @@
       });
     }, 0);
   }, true);
-  // Coming back with the browser's Back button restores the page from cache: re-enable it
+
+  // Coming back with the browser's Back button restores the page from cache: make it usable again
+  try { sessionStorage.removeItem(DISCARD_KEY); } catch (e) {}
   window.addEventListener("pageshow", function (e) {
     if (!e.persisted) return;
+    var discarded = false;
+    try { discarded = sessionStorage.getItem(DISCARD_KEY) === "1"; sessionStorage.removeItem(DISCARD_KEY); } catch (err) {}
+    if (discarded) { location.reload(); return; } // show a fresh form, not discarded or submitted values
+    leaving = false;
+    armed = false;
     document.querySelectorAll("form[data-submitting]").forEach(function (form) {
       delete form.dataset.submitting;
       form.querySelectorAll("button[disabled]").forEach(function (b) { b.disabled = false; if (b.dataset.label) b.innerHTML = b.dataset.label; });
     });
   });
 
-  /* ---------- Warn before leaving a form with unsaved changes: <form data-dirty-guard> ---------- */
-  var dirtyForms = Array.prototype.slice.call(document.querySelectorAll("form[data-dirty-guard]"));
-  dirtyForms.forEach(function (form) {
-    form.addEventListener("input", function () { form.dataset.dirty = "1"; });
-    form.addEventListener("change", function () { form.dataset.dirty = "1"; });
-  });
-  window.addEventListener("beforeunload", function (e) {
-    var dirty = dirtyForms.some(function (f) { return f.dataset.dirty === "1" && f.dataset.clean !== "1"; });
-    if (dirty) { e.preventDefault(); e.returnValue = ""; }
-  });
+  /* ---------- Flash messages: success/info as toasts, errors that need attention as a dialog ---------- */
+  var flashError = document.querySelector("[data-flash-error]");
+  if (flashError && window.AppDialog) {
+    window.AppDialog.alert({ title: flashError.dataset.title || "That could not be done", message: flashError.dataset.message });
+  }
 
   /* ---------- Return to a list with its filters: lists mark themselves, back links ask for it ---------- */
   var listKey = document.body.querySelector("[data-list-key]");
@@ -243,6 +399,6 @@
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
     var key = e.key.toLowerCase();
     var target = { i: "/invoices/new", r: "/payments/new?direction=IN", p: "/purchases/new" }[key];
-    if (target && document.querySelector(".sidebar")) { e.preventDefault(); location.href = target; }
+    if (target && document.querySelector(".sidebar")) { e.preventDefault(); guardedNavigate(target); }
   });
 })();

@@ -51,6 +51,25 @@ export function createApp() {
     })
   );
 
+  // Requests sent by an in-page dialog (public/js/dialogs.js) want a JSON outcome instead of a
+  // redirect, so the dialog can stay open and show the error when the action is refused.
+  // Controllers are unchanged: an error flash + redirect becomes 422 { error }, anything else
+  // becomes { redirect } and the flash is kept for the page the dialog then opens.
+  app.use((req, res, next) => {
+    if (req.get("X-Dialog") !== "1") return next();
+    res.redirect = ((statusOrUrl: number | string, maybeUrl?: string) => {
+      const url = typeof statusOrUrl === "string" ? statusOrUrl : maybeUrl ?? "/";
+      const flash = req.session.flash;
+      if (flash && flash.type === "danger") {
+        req.session.flash = undefined;
+        res.status(422).json({ error: flash.message });
+        return;
+      }
+      res.json({ redirect: url });
+    }) as typeof res.redirect;
+    next();
+  });
+
   // Site-wide locals available to every EJS view without re-passing them from each controller.
   app.use((req, res, next) => {
     res.locals.userName = req.session.userName || "";

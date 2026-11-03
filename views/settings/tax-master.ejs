@@ -15,7 +15,7 @@
                 <td class="num"><%= Number(t.rate) %>%</td><td class="num"><%= Number(t.cgstRate) %>%</td><td class="num"><%= Number(t.sgstRate) %>%</td><td class="num"><%= Number(t.igstRate) %>%</td><td class="num"><%= Number(t.cessRate) %>%</td>
                 <td><span class="status-badge <%= t.isActive ? 'status-paid' : 'status-cancelled' %>"><%= t.isActive ? 'Active' : 'Disabled' %></span></td>
                 <td class="text-end">
-                  <form method="POST" action="/settings/tax-master/<%= t.id %>/toggle" class="m-0" <%- t.isActive ? 'data-confirm="Disable ' + t.name + '? Items already using it keep it; it just stops appearing for new items." data-confirm-label="Disable" data-confirm-title="Disable tax rate"' : '' %>>
+                  <form method="POST" action="/settings/tax-master/<%= t.id %>/toggle" class="m-0" <%- t.isActive ? 'data-confirm="Disable ' + t.name + '? Items already using it keep it; it just stops appearing for new items." data-confirm-label="Disable rate" data-confirm-title="Disable ' + t.name + '?" data-confirm-cancel="Keep active" data-confirm-tone="primary"' : '' %>>
                     <button type="submit" class="btn btn-sm btn-outline-secondary"><%= t.isActive ? 'Disable' : 'Enable' %></button>
                   </form>
                 </td>
