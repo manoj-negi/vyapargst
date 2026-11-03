@@ -431,6 +431,28 @@
   );
   window.addEventListener("resize", () => tbody.querySelectorAll(".autocomplete-menu").forEach((m) => (m.innerHTML = "")));
   customerSelect.addEventListener("change", scheduleRecalc);
+
+  // Section / Department suggestions for the chosen customer (used on earlier invoices)
+  const departmentList = document.getElementById("departmentList");
+  async function loadDepartments() {
+    if (!departmentList) return;
+    departmentList.innerHTML = "";
+    if (!customerSelect.value) return;
+    try {
+      const res = await fetch(`/api/customers/${encodeURIComponent(customerSelect.value)}/departments`, { headers: { Accept: "application/json" } });
+      if (!res.ok) return;
+      const data = await res.json();
+      (data.departments || []).forEach((d) => {
+        const option = document.createElement("option");
+        option.value = d;
+        departmentList.appendChild(option);
+      });
+    } catch (err) {
+      console.error("Could not load departments", err);
+    }
+  }
+  customerSelect.addEventListener("change", loadDepartments);
+  loadDepartments();
   invoiceDiscountValue.addEventListener("input", scheduleRecalc);
   invoiceDiscountType.addEventListener("change", scheduleRecalc);
   if (manualRoundOffValue) manualRoundOffValue.addEventListener("input", scheduleRecalc);

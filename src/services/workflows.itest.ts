@@ -308,10 +308,11 @@ describe("ledger and reports", () => {
     const gst = await gstSummaryReport(f.business.id, { from: day(1), to: day(31) });
     const salesTotal = sales.footer![0];
     const outward = gst.rows.find((r) => r[0] === "Total outward")!;
-    expect(sales.columns[5]).toBe("Taxable ₹");
-    expect(outward[3]).toBe(salesTotal[5]); // taxable: 200 + 100 + 50 charges
+    expect(sales.columns[4]).toBe("Section / Department");
+    expect(sales.columns[6]).toBe("Taxable ₹");
+    expect(outward[3]).toBe(salesTotal[6]); // taxable: 200 + 100 + 50 charges
     expect(outward[3]).toBe("350.00");
-    expect(outward[6]).toBe(salesTotal[8]); // IGST
+    expect(outward[6]).toBe(salesTotal[9]); // IGST
   });
 });
 
@@ -344,5 +345,43 @@ describe("invoices saved by the previous version of the app", () => {
     expect(document.invoiceNo).toBe("INV-0007");
     expect(money(document.total)).toBe("472.00");
     expect(await stockOf(f.pen.id)).toBe(46);
+  });
+});
+
+describe("section / department on invoices", () => {
+  it("is stored per invoice, never on the customer, and does not change totals", async () => {
+    const f = await setup();
+    const before = await prisma.customer.findUniqueOrThrow({ where: { id: f.customer.id } });
+    const { document: a } = await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "  Retail   Asset Hub ", items: [line(f.pen, 1, 100)] });
+    const { document: b } = await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "HRM", items: [line(f.pen, 1, 100)] });
+    const { document: c } = await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "", items: [line(f.pen, 1, 100)] });
+
+    expect(a.department).toBe("Retail Asset Hub");
+    expect(b.department).toBe("HRM");
+    expect(c.department).toBeNull();
+    expect([a, b, c].map((d) => money(d.total))).toEqual(["118.00", "118.00", "118.00"]);
+
+    // Changing one invoice's department leaves the others and the customer alone
+    await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "GA", items: [line(f.pen, 1, 100)] }, a.id);
+    expect((await docOf(a.id)).department).toBe("GA");
+    expect((await docOf(b.id)).department).toBe("HRM");
+    const after = await prisma.customer.findUniqueOrThrow({ where: { id: f.customer.id } });
+    expect([after.section, after.department, after.updatedAt.getTime()]).toEqual([before.section, before.department, before.updatedAt.getTime()]);
+    expect(await prisma.customer.count({ where: { businessId: f.business.id } })).toBe(3);
+
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityId: a.id, action: "UPDATE" } });
+    expect(audit.detail).toMatchObject({ previousDepartment: "Retail Asset Hub", newDepartment: "GA" });
+
+    // Shown on the invoice view and in the sales register
+    expect((await buildInvoiceViewModel(b.id, f.business.id)).invoice.department).toBe("HRM");
+    const register = await salesReport(f.business.id, {});
+    const deptCol = register.columns.indexOf("Section / Department");
+    expect(register.rows.map((r) => r[deptCol]).sort()).toEqual(["", "GA", "HRM"]);
+  });
+
+  it("is ignored on purchase bills", async () => {
+    const f = await setup();
+    const { document } = await saveDocument(f.ctx, "PURCHASE_BILL", { partyId: f.supplier.id, department: "Stores", items: [line(f.pen, 1, 60)] });
+    expect(document.department).toBeNull();
   });
 });

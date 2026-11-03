@@ -44,6 +44,7 @@ const documentSchema = z.object({
   chargesTaxRate: z.preprocess(blankToUndefined, z.coerce.number().min(0).max(100).default(0)),
   partyInvoiceNo: z.string().trim().max(40).optional(),
   partyInvoiceDate: optionalDate,
+  department: z.string().trim().max(80, "Section / department can be at most 80 characters").optional(),
   notes: z.string().trim().max(1000).optional(),
   convertedFromId: z.string().trim().optional(),
   originalDocId: z.string().trim().optional(),
@@ -68,6 +69,7 @@ function toInput(data: z.infer<typeof documentSchema>, config: DocTypeConfig): D
     chargesTaxRate: data.chargesTaxRate,
     partyInvoiceNo: data.partyInvoiceNo,
     partyInvoiceDate: data.partyInvoiceDate ?? null,
+    department: data.department || null,
     notes: data.notes,
     convertedFromId: data.convertedFromId || null,
     originalDocId: data.originalDocId || null,
@@ -151,12 +153,22 @@ export function documentController(docType: DocType) {
 
   async function list(req: Request, res: Response) {
     const business = res.locals.business;
-    const { customerId, paymentStatus, invoiceNo, from, to, status } = req.query as Record<string, string>;
+    const { customerId, paymentStatus, invoiceNo, from, to, status, department } = req.query as Record<string, string>;
+    // "q" searches number, department and customer; "invoiceNo" is kept for older links
+    const q = ((req.query.q as string) || invoiceNo || "").trim();
 
     const where: Prisma.SaleInvoiceWhereInput = { businessId: business.id, docType, status: status === "CANCELLED" ? "CANCELLED" : status === "ALL" ? undefined : "ACTIVE" };
     if (customerId) where.customerId = customerId;
     if (paymentStatus) where.paymentStatus = paymentStatus as Prisma.EnumPaymentStatusFilter["equals"];
-    if (invoiceNo) where.invoiceNo = { contains: invoiceNo, mode: "insensitive" };
+    if (q) {
+      where.OR = [
+        { invoiceNo: { contains: q, mode: "insensitive" } },
+        { department: { contains: q, mode: "insensitive" } },
+        { customer: { name: { contains: q, mode: "insensitive" } } },
+      ];
+    }
+    if (department === "__none") where.department = null;
+    else if (department) where.department = { equals: department, mode: "insensitive" };
     if (from || to) {
       where.invoiceDate = {
         ...(from ? { gte: new Date(from) } : {}),
@@ -164,7 +176,7 @@ export function documentController(docType: DocType) {
       };
     }
 
-    const [invoices, agg, count] = await Promise.all([
+    const [invoices, agg, count, departmentRows] = await Promise.all([
       prisma.saleInvoice.findMany({
         where,
         include: { customer: true, convertedTo: { select: { id: true, invoiceNo: true, status: true } } },
@@ -173,6 +185,9 @@ export function documentController(docType: DocType) {
       }),
       prisma.saleInvoice.aggregate({ where: { ...where, status: "ACTIVE" }, _sum: { total: true, receivedAmount: true, balance: true } }),
       prisma.saleInvoice.count({ where }),
+      config.side === "SALE"
+        ? prisma.saleInvoice.groupBy({ by: ["department"], where: { businessId: business.id, docType, department: { not: null } }, orderBy: { department: "asc" } })
+        : Promise.resolve([] as { department: string | null }[]),
     ]);
 
     res.render("invoices/list", {
@@ -187,14 +202,36 @@ export function documentController(docType: DocType) {
         outstanding: Number(agg._sum.balance || 0),
       },
       invoiceCount: count,
-      filters: { customerId: customerId || "", paymentStatus: paymentStatus || "", invoiceNo: invoiceNo || "", from: from || "", to: to || "", status: status || "" },
+      departments: departmentRows.map((r) => r.department as string),
+      filters: { customerId: customerId || "", paymentStatus: paymentStatus || "", q, invoiceNo: q, department: department || "", from: from || "", to: to || "", status: status || "" },
     });
   }
 
   async function showNew(req: Request, res: Response) {
     const business = res.locals.business;
-    const { fromEstimate, against } = req.query as Record<string, string>;
+    const { fromEstimate, against, duplicateOf } = req.query as Record<string, string>;
     let prefill: Record<string, unknown> | null = null;
+
+    // Duplicate: same party, department, lines and charges; new number and today's date; no payments
+    if (duplicateOf && !config.returnOf) {
+      const source = await prisma.saleInvoice.findFirst({
+        where: { id: duplicateOf, businessId: business.id, docType },
+        include: { items: { include: { product: { select: { priceType: true, purchasePriceType: true } } } } },
+      });
+      if (!source) throw new AppError(`${config.label} to copy was not found`, 404);
+      prefill = {
+        customerId: source.customerId,
+        department: source.department,
+        sourceLabel: `Copy of ${source.invoiceNo}. It gets a new number and today's date; payments are not copied.`,
+        invoiceDiscountValue: source.invoiceDiscountValue ?? source.discount,
+        invoiceDiscountType: source.invoiceDiscountType ?? "FIXED",
+        chargesLabel: source.chargesLabel,
+        chargesAmount: source.chargesAmount,
+        chargesTaxRate: source.chargesTaxRate,
+        notes: source.notes,
+        items: formItems(source.items, config),
+      };
+    }
 
     if (fromEstimate && docType === "SALE_INVOICE") {
       const estimate = await prisma.saleInvoice.findFirst({
@@ -211,6 +248,7 @@ export function documentController(docType: DocType) {
         customerId: estimate.customerId,
         convertedFromId: estimate.id,
         sourceLabel: `Converting estimate ${estimate.invoiceNo}`,
+        department: estimate.department,
         invoiceDiscountValue: estimate.invoiceDiscountValue ?? 0,
         invoiceDiscountType: estimate.invoiceDiscountType ?? "PERCENTAGE",
         chargesLabel: estimate.chargesLabel,
@@ -231,6 +269,7 @@ export function documentController(docType: DocType) {
         customerId: original.customerId,
         originalDocId: original.id,
         sourceLabel: `Return against ${original.invoiceNo} dated ${original.invoiceDate.toLocaleDateString("en-IN")}`,
+        department: original.department,
         adjustAgainstOriginal: true,
         items: formItems(original.items, config),
       };

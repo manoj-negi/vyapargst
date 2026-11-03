@@ -125,8 +125,13 @@
           <% if (docCfg.docType !== 'ESTIMATE') { %><div>Reverse Charge: <strong>No</strong></div><% } %>
         </td>
         <td style="width:25%; border-right:none; border-bottom:none;">
-          <% if (customer.section) { %><div>SECTION: <strong><%= customer.section %></strong></div><% } %>
-          <% if (customer.department) { %><div>DEPARTMENT: <strong><%= customer.department %></strong></div><% } %>
+          <% if (invoice.department) { %>
+            <div>SECTION / DEPARTMENT: <strong><%= invoice.department %></strong></div>
+          <% } else { %>
+            <%# Invoices without their own department keep printing the customer record's values, as before %>
+            <% if (customer.section) { %><div>SECTION: <strong><%= customer.section %></strong></div><% } %>
+            <% if (customer.department) { %><div>DEPARTMENT: <strong><%= customer.department %></strong></div><% } %>
+          <% } %>
         </td>
       </tr>
     </table>

@@ -47,6 +47,8 @@ export interface DocumentInput {
   chargesTaxRate?: number | string;
   partyInvoiceNo?: string | null;
   partyInvoiceDate?: Date | null;
+  /** Customer's section / department this document is for (sale side only) */
+  department?: string | null;
   notes?: string | null;
   /** Estimate being converted (sale invoices only) */
   convertedFromId?: string | null;
@@ -394,6 +396,7 @@ export async function saveDocument(
           total: money(totals.total),
           partyInvoiceNo: config.side === "PURCHASE" ? input.partyInvoiceNo?.trim() || null : null,
           partyInvoiceDate: config.side === "PURCHASE" ? input.partyInvoiceDate ?? null : null,
+          department: config.side === "SALE" ? input.department?.trim().replace(/\s+/g, " ").slice(0, 80) || null : null,
           notes: input.notes?.trim() || null,
           partySnapshot: partySnapshot(party),
           originalDocId: original?.id ?? null,
@@ -463,7 +466,12 @@ export async function saveDocument(
           entityId: doc.id,
           action: existing ? "UPDATE" : "CREATE",
           detail: existing
-            ? { invoiceNo: doc.invoiceNo, previousTotal: existing.total.toString(), newTotal: doc.total.toString() }
+            ? {
+                invoiceNo: doc.invoiceNo,
+                previousTotal: existing.total.toString(),
+                newTotal: doc.total.toString(),
+                ...(existing.department !== doc.department ? { previousDepartment: existing.department, newDepartment: doc.department } : {}),
+              }
             : { invoiceNo: doc.invoiceNo, total: doc.total.toString() },
         });
 

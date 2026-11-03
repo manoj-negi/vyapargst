@@ -831,3 +831,10 @@ a.status-badge:hover { filter: brightness(0.97); }
 .doc-scroll { overflow-x: auto; }
 @media print { .doc-scroll { overflow: visible; } }
 @media (max-width: 575.98px) { .action-bar .hint { display: none; } }
+
+/* Customer + Section / Department on document entry */
+.party-row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.party-main { flex: 1 1 320px; min-width: 0; }
+.party-dept { flex: 0 1 220px; min-width: 180px; }
+.sale-hero-customer { max-width: 860px; }
+@media (max-width: 575.98px) { .party-dept { flex-basis: 100%; } }

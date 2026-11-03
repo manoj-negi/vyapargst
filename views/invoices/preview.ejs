@@ -20,10 +20,13 @@
   acts += '<button type="button" class="btn btn-outline-secondary" onclick="window.print()" title="Print (Ctrl+P)"><i class="icon-printer"></i> Print</button>';
   acts += '<a href="' + config.basePath + '/' + invoice.id + '/pdf" class="btn btn-outline-secondary"><i class="icon-download"></i> PDF</a>';
   var more = '';
+  if (!config.returnOf) more += '<li><a class="dropdown-item" href="' + config.basePath + '/new?duplicateOf=' + invoice.id + '"><i class="icon-copy"></i> Duplicate</a></li>';
   if (!cancelled) {
     if (returnBase) more += '<li><a class="dropdown-item" href="' + returnBase + '/new?against=' + invoice.id + '"><i class="icon-undo-2"></i> ' + (config.docType === 'SALE_INVOICE' ? 'Sale return (credit note)' : 'Purchase return (debit note)') + '</a></li>';
     if (more) more += '<li><hr class="dropdown-divider"></li>';
     more += '<li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#cancelModal"><i class="icon-ban"></i> Cancel ' + config.label.toLowerCase() + '</button></li>';
+  }
+  if (more) {
     acts += '<div class="dropdown"><button class="btn btn-outline-secondary btn-icon" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions" title="More actions"><i class="icon-ellipsis"></i></button><ul class="dropdown-menu dropdown-menu-end">' + more + '</ul></div>';
   }
 %>
@@ -31,7 +34,7 @@
 <%- include('../partials/page-header', {
   title: config.label + ' ' + invoice.invoiceNo,
   badge: statusBadge,
-  subtitle: customer.name + ' · ' + fdate(invoice.invoiceDate) + ' · ' + inr(invoice.total) + (settles && !cancelled && Number(invoice.balance) > 0 ? ' · ' + inr(invoice.balance) + ' due' : ''),
+  subtitle: customer.name + (invoice.department ? ' · ' + invoice.department : '') + ' · ' + fdate(invoice.invoiceDate) + ' · ' + inr(invoice.total) + (settles && !cancelled && Number(invoice.balance) > 0 ? ' · ' + inr(invoice.balance) + ' due' : ''),
   back: { href: config.basePath, label: config.pluralLabel, key: config.basePath },
   actions: acts
 }) %>

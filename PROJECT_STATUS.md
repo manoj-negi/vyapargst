@@ -301,3 +301,24 @@ New endpoint: `POST /api/products`, the JSON quick-create used by the invoice "N
 - Changing the party on Payment In/Out reloads the form; choose the party first, then type the amount.
 - Client-side sorting and pagination cover the up to 500 rows a list loads. Older documents are reached by narrowing the date filter (the list says so).
 - Inter is loaded from Google Fonts. Offline, the system font is used and looks slightly different.
+
+## 10. Section / Department on sale documents (branch `invoice-department`, 2026-11-03)
+
+Built on `ui-ux-redesign`.
+- **Backup before the change:** `~/vyapargst-backups/2026-11-03_224032_pre-department`.
+- **Migration `20261103180000_invoice_department`** is additive: a nullable `SaleInvoice.department` column plus an index on (business, customer, department). It was applied to the test copy first, then to the real database. Invoice count, totals, balances, customers and stock were unchanged; existing invoices have no department (NULL).
+- **How it's stored:** the department is saved on each sale invoice, estimate and credit note, trimmed, with an empty value stored as nothing (max 80 characters). Purchase documents ignore it. The customer record is never written to, so one customer can be billed for many departments. Changing it on an invoice is recorded in the audit log.
+- **Invoice form:** an optional "Section / Department" field beside the customer. Suggestions are departments used on that customer's earlier documents (most used first), plus the section/department saved on the customer record. A new value can be typed.
+- **Carried forward:** converting an estimate and raising a credit note copy the department. A new **Duplicate** action (detail page → More) copies the party, department, lines, discount, charges and notes; it gets a new number and date, no payments are copied, and everything stays editable.
+- **List:** a "Section / Department" column beside the customer ("—" when empty; clicking a value filters by it). The search box covers number, customer and department. A Department filter includes a "No department" option.
+- **Detail, print and PDF:** the department shows in the detail summary line, and the printed invoice and PDF show "SECTION / DEPARTMENT: …". Invoices without their own department still print the customer record's SECTION/DEPARTMENT, as before, so existing printouts are unchanged.
+- **Exports:** the Sales Register (screen, CSV, PDF) has a Section / Department column. The Purchase Register is unchanged.
+- **API:** `GET /api/customers/:id/departments` provides the suggestions.
+
+Verified:
+- Type check and build pass. Unit tests 18/18; integration tests 18/18, including two new ones: per-invoice storage, edits isolated to one invoice, customer untouched, totals unchanged, audit entry, register column, purchases ignored.
+- Browser checks on the test copy: create with a suggested department, detail line, printed line, duplicate pre-fill then change, edit, suggestions learning new values, list column with "—", department filter, "No department" filter, search by department, and no page overflow.
+- The PDF's source HTML shows the department for new invoices and the old SECTION line for old ones. The CSV export has the column, and all related pages return 200.
+- The real database was not written to except by the migration.
+
+Not done (needs a decision): earlier, separate customer records were created per section (for example two "Canara Bank - Regional Office" records, with Retail Asset Hub and GA). They are left as they are. Merging them into one customer and moving the section onto their invoices would be a data change, so it was not done.

@@ -51,18 +51,15 @@ async function register(businessId: string, f: ReportFilters, main: DocType, ret
     sum.cess = sum.cess.plus(vals[4]);
     sum.total = sum.total.plus(vals[5]);
     sum.balance = sum.balance.plus(vals[6]);
-    return [d(doc.invoiceDate), doc.invoiceNo, doc.partyInvoiceNo, DOC_TYPES[doc.docType].label, party.name ?? "", party.gstin ?? "", ...vals.map(m)];
+    return [d(doc.invoiceDate), doc.invoiceNo, doc.partyInvoiceNo, DOC_TYPES[doc.docType].label, party.name ?? "", doc.department ?? "", party.gstin ?? "", ...vals.map(m)];
   });
   return {
     title,
     dated: true,
-    columns: ["Date", "Number", "Party Bill No", "Type", "Party", "GSTIN", "Taxable ₹", "CGST ₹", "SGST ₹", "IGST ₹", "Cess ₹", "Total ₹", "Balance ₹"],
-    rows: main === "SALE_INVOICE" ? rows.map((r) => [...r.slice(0, 2), ...r.slice(3)]) : rows,
-    footer: [
-      main === "SALE_INVOICE"
-        ? ["", "Total", "", "", "", m(sum.taxable), m(sum.cgst), m(sum.sgst), m(sum.igst), m(sum.cess), m(sum.total), m(sum.balance)]
-        : ["", "Total", "", "", "", "", m(sum.taxable), m(sum.cgst), m(sum.sgst), m(sum.igst), m(sum.cess), m(sum.total), m(sum.balance)],
-    ],
+    // Sales show the section / department column; purchases show the supplier's bill number instead
+    columns: ["Date", "Number", "Party Bill No", "Type", "Party", "Section / Department", "GSTIN", "Taxable ₹", "CGST ₹", "SGST ₹", "IGST ₹", "Cess ₹", "Total ₹", "Balance ₹"],
+    rows: rows.map((r) => (main === "SALE_INVOICE" ? [...r.slice(0, 2), ...r.slice(3)] : [...r.slice(0, 5), ...r.slice(6)])),
+    footer: [["", "Total", "", "", "", "", m(sum.taxable), m(sum.cgst), m(sum.sgst), m(sum.igst), m(sum.cess), m(sum.total), m(sum.balance)]],
     note: "Cancelled documents excluded. Credit/debit notes are shown as negative amounts.",
   };
 }
@@ -73,8 +70,10 @@ export async function salesReport(businessId: string, f: ReportFilters) {
   return r;
 }
 
-export function purchaseReport(businessId: string, f: ReportFilters) {
-  return register(businessId, f, "PURCHASE_BILL", "DEBIT_NOTE", "Purchase Register");
+export async function purchaseReport(businessId: string, f: ReportFilters) {
+  const r = await register(businessId, f, "PURCHASE_BILL", "DEBIT_NOTE", "Purchase Register");
+  r.columns = r.columns.filter((c) => c !== "Section / Department");
+  return r;
 }
 
 export async function expenseReport(businessId: string, f: ReportFilters): Promise<Report> {

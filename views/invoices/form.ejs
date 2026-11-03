@@ -31,6 +31,8 @@
     <section class="sale-hero">
       <div class="sale-hero-customer">
         <div class="sale-eyebrow"><i class="icon-receipt-indian-rupee"></i> <%= invoice ? 'Edit ' + config.label + ' ' + invoice.invoiceNo : 'New ' + config.label %></div>
+        <div class="party-row">
+        <div class="party-main">
         <label class="form-label" for="customerSelect"><%= isPurchase ? 'Supplier' : 'Bill to' %> <span class="req">*</span></label>
         <div class="d-flex gap-2">
           <select name="customerId" id="customerSelect" class="form-select<%= invalid(fe, 'customerId') %>" required>
@@ -44,6 +46,16 @@
           </button>
         </div>
         <%- fieldError(fe, 'customerId') %>
+        </div>
+        <% if (!isPurchase) { %>
+        <div class="party-dept">
+          <label class="form-label" for="departmentInput">Section / Department</label>
+          <input type="text" name="department" id="departmentInput" class="form-control<%= invalid(fe, 'department') %>" list="departmentList" maxlength="80" autocomplete="off" placeholder="Optional" value="<%= src.department || '' %>">
+          <datalist id="departmentList"></datalist>
+          <%- fieldError(fe, 'department') %>
+        </div>
+        <% } %>
+        </div>
         <div class="mt-2 d-flex align-items-center gap-2 flex-wrap">
           <span id="placeOfSupplyBadge" class="badge text-bg-secondary">Select a customer</span>
           <span class="small text-muted">Tax type follows the party's state.</span>

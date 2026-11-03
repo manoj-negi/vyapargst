@@ -362,6 +362,9 @@ model SaleInvoice {
   chargesLabel    String?
   chargesAmount   Decimal       @default(0) @db.Decimal(12, 2)
   chargesTaxRate  Decimal       @default(0) @db.Decimal(5, 2)
+  // Section / department of the customer this document is for (sale side). Stored per document,
+  // so one customer record can be billed for several departments.
+  department      String?
   // Supplier's own bill number/date on purchase bills and debit notes
   partyInvoiceNo  String?
   partyInvoiceDate DateTime?
@@ -395,6 +398,7 @@ model SaleInvoice {
 
   @@unique([businessId, docType, invoiceNo])
   @@index([businessId, docType, invoiceDate])
+  @@index([businessId, customerId, department])
   @@index([businessId, invoiceDate])
   @@index([businessId, paymentStatus])
 }
