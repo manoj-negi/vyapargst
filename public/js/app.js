@@ -394,6 +394,32 @@
     });
   }
 
+  /* ---------- Floating panels ----------
+     Dropdowns use fixed positioning so scroll containers (tables, panels) cannot clip them, and
+     Popper flips/shifts them to stay on screen. Icon-only buttons and the collapsed sidebar get tooltips. */
+  if (window.bootstrap) {
+    document.querySelectorAll('[data-bs-toggle="dropdown"]').forEach(function (el) {
+      bootstrap.Dropdown.getOrCreateInstance(el, {
+        popperConfig: function (config) {
+          config.strategy = "fixed";
+          return config;
+        },
+      });
+    });
+    document.querySelectorAll(".btn-icon[title], .btn-icon[aria-label]").forEach(function (el) {
+      if (el.closest("[data-bs-toggle]") || el.hasAttribute("data-bs-toggle")) return;
+      new bootstrap.Tooltip(el, { title: el.getAttribute("title") || el.getAttribute("aria-label"), trigger: "hover focus", placement: "top" });
+    });
+    document.querySelectorAll(".sidebar .nav-link[data-nav-tip]").forEach(function (el) {
+      var tip = new bootstrap.Tooltip(el, { title: el.dataset.navTip, placement: "right", trigger: "hover focus", customClass: "nav-tooltip" });
+      // Labels are visible when the sidebar is expanded (or as the mobile drawer), so only show tips when collapsed
+      el.addEventListener("show.bs.tooltip", function (e) {
+        if (!root.classList.contains("sb-collapsed") || window.innerWidth < 992) e.preventDefault();
+      });
+      el.addEventListener("click", function () { tip.hide(); });
+    });
+  }
+
   /* ---------- Global shortcuts (not while typing) ---------- */
   document.addEventListener("keydown", function (e) {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;

@@ -120,11 +120,23 @@
   }
 
   // The menu is position: fixed so the table's scroll container can't clip it
+  // Opens below the input, or above it when there is not enough room below; kept inside the window
   function positionMenu(menu, input) {
     const rect = input.getBoundingClientRect();
-    menu.style.top = `${rect.bottom + 4}px`;
-    menu.style.left = `${rect.left}px`;
-    menu.style.width = `${Math.max(rect.width, 280)}px`;
+    const width = Math.min(Math.max(rect.width, 300), window.innerWidth - 16);
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    const openUp = below < 220 && above > below;
+    menu.style.maxHeight = `${Math.max(140, Math.min(300, openUp ? above : below))}px`;
+    menu.style.width = `${width}px`;
+    menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+    if (openUp) {
+      menu.style.top = "auto";
+      menu.style.bottom = `${window.innerHeight - rect.top + 4}px`;
+    } else {
+      menu.style.bottom = "auto";
+      menu.style.top = `${rect.bottom + 4}px`;
+    }
   }
 
   function escapeHtml(text) {

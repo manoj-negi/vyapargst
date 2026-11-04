@@ -382,3 +382,81 @@ Built on `invoice-department`. There are no database or calculation changes.
   - Quick-add dialogs (new customer or item) wrongly triggered the unsaved prompt.
   - A discarded or saved form came back with its old values when restored from the browser's cache.
   - A template error on the invoice detail page left over from removing the old cancel dialog.
+
+## 12. Visual redesign: "Indigo" design system (branch `ui-updates`, 2026-11-04)
+
+This was a visual change only. Records, routes, APIs, validations, calculations, payments and stock behaviour are unchanged, and there were no database changes. The print and PDF templates (`_invoice-document.ejs`, `pdf.ejs`, `reports/print.ejs`, `pdf.ts`) are untouched, so screen and print styles stay separate.
+
+### Design system (`public/css/app.css`, rewritten; every existing class kept)
+- **Colours:**
+  - Cool slate neutrals on a soft blue-grey background.
+  - A deep indigo-navy brand (sidebar, hero bands, the invoice total).
+  - Indigo primary with a violet lift.
+  - Supporting accents: teal (money in, the current month), amber (purchases, warnings), rose (money out, destructive actions), sky and violet.
+  - Status colours: green (paid), amber (partly paid), rose (unpaid), slate (cancelled), indigo (open).
+- **Type:** Plus Jakarta Sans for headings, amounts and section titles; Inter for UI and table text, with tabular numbers throughout.
+- **Depth:**
+  - Layered white surfaces with a 1px top highlight and soft directional shadows (`--sh-1/2/3/float`).
+  - Raised icon tiles (gradient, inner highlight, coloured drop shadow) on summary cards, report tiles, dialogs and the active navigation item.
+  - Gradients are used only on primary and danger buttons, the sidebar, the dashboard hero, the login brand panel and the invoice total.
+- **Shape and motion:** radii 6/8/10/14/18px; 38px controls (32px small, 40px+ touch on phones); 160ms transitions; `prefers-reduced-motion` removes movement and animation.
+- **Buttons:**
+  - Primary: gradient, lift on hover, pressed inset, focus ring that keeps the depth.
+  - Secondary: white, raised. Tertiary: text. Tinted: indigo, teal, amber, rose. Danger: rose gradient. Icon-only: square, with a tooltip.
+  - Loading state: spinner with label; disabled state is flat.
+- **Forms:**
+  - Inputs and selects with a custom chevron, a soft inset and an indigo focus ring.
+  - Validation shows a rose border and an inline message with an icon.
+  - Section titles have an accent bar; segmented tabs, chips, the image uploader and price + tax pairs are restyled.
+  - Fields keep their content-based widths (HSN, quantities, GST, dates and prices narrow; names, addresses and notes wide).
+- **Tables:** compact uppercase sticky headers, a hover tint with an indigo edge, right-aligned money and quantities, document numbers that never wrap, pill status badges with a dot, polished empty states and pager.
+- **Overlays:**
+  - Dropdowns: elevated, with a pop-in animation, icon-led items and section headers.
+  - Dialogs: blurred navy backdrop, rounded panel, raised tone icon.
+  - Toasts: dark with a coloured status mark. Tooltips: dark.
+
+### Shell
+- **Sidebar:**
+  - A deep gradient with soft indigo and violet glows.
+  - A brand block (logo tile, business name, "Billing & Inventory").
+  - Grouped menu (Sale, Purchase, Masters, Insights, Settings) with icon tiles.
+  - The active item has a gradient icon tile, a tinted background and a glowing edge marker; hover and focus states are clear.
+  - A user card with sign-out.
+  - When collapsed: icons only, group separators, and Bootstrap tooltips with each page name (shown only while collapsed).
+  - On phones it's a drawer with a dimmed overlay.
+  - Every previous destination is kept.
+- **Header (glass bar):**
+  - The date.
+  - A financial-year menu with real links: Sales register, Purchase register and GST summary for the current and previous FY with their exact date ranges, plus All reports.
+  - The Create menu (with shortcuts).
+  - An account menu: name, business, Business profile, Numbering & billing, Backup, Log out.
+- **Dropdowns:** they now use fixed positioning, so scrolling tables and panels can't clip them, and they flip or shift near screen edges. The invoice item search opens upwards when there's no room below and stays inside the window.
+
+### Screens
+- **Dashboard:**
+  - A greeting hero with this month's net sales and New invoice.
+  - Six summary cards with coloured raised icons (3 × 2 on laptops, one row from 1600px, 2 columns on phones). The metrics and calculations are unchanged.
+  - Coloured quick-action tiles.
+  - A "Net sales, last 6 months" bar chart built only from real data: sale invoices minus sale returns per month, cancelled excluded, with the current month in teal and the exact amount and invoice count on hover.
+  - Recent sales (now showing the department) and Low stock panels with icon headers.
+- **Login:** a split screen with a brand panel and feature list, and the sign-in card.
+- **Everything else** (invoices, estimates, purchases, returns, items, customers, suppliers, statements, payments, expenses, reports, settings, backup, error pages, dialogs) picks up the new system through the shared components: list KPI cards with accent edges, report tiles with coloured icons, filter bars, tables, forms and dialogs.
+- The Section / Department column and all department values are unchanged.
+
+### Checks
+- Type check and build pass; unit tests 18/18 and integration tests 18/18.
+- **All 44 pages and reports return 200** on the test copy. Server PDFs still generate.
+- **Screenshots reviewed for 24 screens** at 1366×768, 1920×1080, 820×1180 (tablet) and 390×844 (phone), with automatic overflow measurement. Two phone overflows (Tax rates, Backup) were fixed by letting grid columns shrink.
+- **Interaction checks:**
+  - the FY menu opens on screen and links to the correct dates
+  - the account menu fits at the right edge; the Create menu works by keyboard
+  - the collapsed sidebar shows the page-name tooltip (none when expanded) and is remembered
+  - keyboard focus ring on primary buttons; hover lift; no movement with reduced motion
+  - the "More" menu is fully visible and fixed-positioned; item search stays on screen in a short window
+  - dialog look checked
+- **Earlier suites re-run:** invoice entry 15/15, departments 12/12, dialogs and unsaved changes 34/34. Two test scripts were updated for the new dialog markup and column order.
+- **Real database not written to:** 34 invoices, ₹99,015.00, 34 with department, stock total 1,357.
+
+### Notes
+- The fonts come from Google Fonts; offline, system fonts are used.
+- The chart covers six calendar months, including any months with no sales.
