@@ -7,9 +7,17 @@
     return { name: name, path: path, label: label, hint: hint, accept: accept };
   }
   var uploads = [
-    uploader('logo', b.logoPath, 'Logo', 'PNG, JPG, WEBP or SVG · up to 2 MB', 'image/png,image/jpeg,image/webp,image/svg+xml'),
-    uploader('signature', b.signaturePath, 'Signature', 'Printed above “Authorised Signatory”', 'image/png,image/jpeg,image/webp')
+    uploader('logo', b.logoPath, 'Logo', 'PNG, JPG, WEBP or SVG · up to 2 MB', 'image/png,image/jpeg,image/webp,image/svg+xml')
   ];
+  var sig = {
+    current: b.signaturePath || '',
+    original: b.signatureOriginalPath || b.signaturePath || '',
+    clean: b.signatureCleanPath || '',
+    useClean: b.signatureUseClean !== false && !!b.signatureCleanPath,
+    width: Number(b.signatureWidthMm) || 50,
+    show: b.signatureOnInvoices === true || b.signatureOnInvoices === 'on',
+    hidesHeading: b.signatureHidesHeading === undefined ? true : (b.signatureHidesHeading === true || b.signatureHidesHeading === 'on'),
+  };
 %>
 <div class="page page-narrow">
   <%- include('../partials/page-header', { title: 'Business profile', subtitle: 'Printed on every new invoice, estimate and return. Documents already issued keep the details they were created with.' }) %>
@@ -40,6 +48,58 @@
             </div>
           </div>
           <% }) %>
+        </div>
+      </section>
+
+      <section class="form-section" id="stamp">
+        <div class="form-section-head">
+          <h2 class="form-section-title">Stamp &amp; signature</h2>
+          <div class="form-section-desc">Printed in the “Authorised Signatory” box of sale invoices, estimates and returns (screen, print and PDF). A photo of the stamp on paper works: a copy with a transparent background is made automatically, and your original is kept.</div>
+        </div>
+        <div class="stamp-setup" data-stamp-setup data-business-name="<%= (b.name || '').toUpperCase() %>">
+          <div class="stamp-controls">
+            <div class="uploader">
+              <div class="uploader-preview stamp-thumb checker"><% if (sig.current) { %><img src="<%= sig.current %>" alt="Current stamp and signature" data-stamp-thumb><% } else { %><i class="icon-stamp" aria-hidden="true"></i><% } %></div>
+              <div class="uploader-actions">
+                <div class="btns">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-stamp-pick><i class="icon-upload"></i> <%= sig.current ? 'Replace' : 'Upload' %></button>
+                  <% if (sig.current) { %><button type="button" class="btn btn-sm btn-outline-danger" data-stamp-remove><i class="icon-trash-2"></i> Remove</button><% } %>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-stamp-undo hidden>Undo</button>
+                </div>
+                <div class="uploader-name" data-stamp-name>PNG with a transparent background is best; a JPG/PNG photo is fine · up to 8 MB</div>
+              </div>
+              <input type="file" name="signature" accept="image/png,image/jpeg,image/webp" aria-label="Stamp and signature image" data-stamp-input hidden>
+              <input type="checkbox" name="removeSignature" data-stamp-remove-flag hidden>
+            </div>
+
+            <% if (sig.clean && sig.original) { %>
+            <fieldset class="stamp-mode" data-stamp-mode>
+              <legend class="form-label">Background</legend>
+              <label class="form-check"><input class="form-check-input" type="radio" name="signatureMode" value="clean" <%= sig.useClean ? 'checked' : '' %> data-src="<%= sig.clean %>"> <span class="form-check-label">Transparent (recommended)</span></label>
+              <label class="form-check"><input class="form-check-input" type="radio" name="signatureMode" value="original" <%= sig.useClean ? '' : 'checked' %> data-src="<%= sig.original %>"> <span class="form-check-label">Original upload, as photographed</span></label>
+            </fieldset>
+            <% } %>
+
+            <div>
+              <label class="form-label" for="stampWidth">Size on the invoice: <strong data-stamp-width-label><%= sig.width %> mm</strong> wide</label>
+              <input type="range" class="form-range" id="stampWidth" name="signatureWidthMm" min="25" max="80" step="1" value="<%= sig.width %>" data-stamp-width>
+            </div>
+            <label class="form-check"><input class="form-check-input" type="checkbox" name="signatureOnInvoices" <%= sig.show ? 'checked' : '' %> data-stamp-show> <span class="form-check-label">Show stamp and signature on invoices</span></label>
+            <label class="form-check"><input class="form-check-input" type="checkbox" name="signatureHidesHeading" <%= sig.hidesHeading ? 'checked' : '' %> data-stamp-heading> <span class="form-check-label">The image already includes “For <%= b.name || 'your business' %>” (don't print the heading again)</span></label>
+          </div>
+
+          <div class="stamp-preview" aria-label="Invoice preview">
+            <div class="stamp-preview-title">Invoice preview <span class="text-muted fw-normal">(signatory box, to scale)</span></div>
+            <div class="stamp-preview-box">
+              <div class="stamp-preview-head" data-stamp-head>For <%= (b.name || '').toUpperCase() %>:</div>
+              <div class="stamp-preview-body">
+                <img alt="" data-stamp-preview <%- sig.current ? 'src="' + sig.current + '"' : 'hidden' %> style="width: <%= sig.width %>mm">
+                <div class="stamp-preview-empty" data-stamp-empty <%= sig.current ? 'hidden' : '' %>>No image: the box prints text only</div>
+                <div>Authorised Signatory</div>
+              </div>
+            </div>
+            <div class="form-text" data-stamp-hint></div>
+          </div>
         </div>
       </section>
 
@@ -97,4 +157,84 @@
     </div>
   </form>
 </div>
+<script>
+  // Stamp & signature: pick / replace / remove, background choice, size, and the to-scale preview
+  (function () {
+    var root = document.querySelector("[data-stamp-setup]");
+    if (!root) return;
+    var input = root.querySelector("[data-stamp-input]");
+    var thumbBox = root.querySelector(".stamp-thumb");
+    var thumbHtml = thumbBox.innerHTML;
+    var nameEl = root.querySelector("[data-stamp-name]");
+    var nameText = nameEl.textContent;
+    var undo = root.querySelector("[data-stamp-undo]");
+    var removeBtn = root.querySelector("[data-stamp-remove]");
+    var removeFlag = root.querySelector("[data-stamp-remove-flag]");
+    var preview = root.querySelector("[data-stamp-preview]");
+    var empty = root.querySelector("[data-stamp-empty]");
+    var width = root.querySelector("[data-stamp-width]");
+    var widthLabel = root.querySelector("[data-stamp-width-label]");
+    var show = root.querySelector("[data-stamp-show]");
+    var heading = root.querySelector("[data-stamp-heading]");
+    var head = root.querySelector("[data-stamp-head]");
+    var hint = root.querySelector("[data-stamp-hint]");
+    var mode = root.querySelector("[data-stamp-mode]");
+    var savedSrc = preview.getAttribute("src") || "";
+    var savedShow = show.checked;
+
+    function setPreview(src) {
+      preview.hidden = !src;
+      if (src) preview.src = src; else preview.removeAttribute("src");
+      empty.hidden = !!src;
+      refresh();
+    }
+    function refresh() {
+      preview.style.width = width.value + "mm";
+      widthLabel.textContent = width.value + " mm";
+      var hasImage = !preview.hidden;
+      head.textContent = hasImage && show.checked && heading.checked ? "" : "For " + root.dataset.businessName + ":";
+      root.querySelector(".stamp-preview-box").classList.toggle("is-off", hasImage && !show.checked);
+      hint.textContent = hasImage && !show.checked ? "Turned off: invoices print the text-only box." : "";
+    }
+    root.querySelector("[data-stamp-pick]").addEventListener("click", function () { input.click(); });
+    input.addEventListener("change", function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      var url = URL.createObjectURL(file);
+      thumbBox.innerHTML = '<img alt="Selected image">';
+      thumbBox.querySelector("img").src = url;
+      nameEl.textContent = file.name + " · " + Math.max(1, Math.round(file.size / 1024)) + " KB · a transparent copy is made when you save";
+      removeFlag.checked = false;
+      if (mode) mode.hidden = true; // the background choice applies to the new upload after saving
+      show.checked = true;
+      undo.hidden = false;
+      setPreview(url);
+    });
+    if (removeBtn) removeBtn.addEventListener("click", function () {
+      input.value = "";
+      removeFlag.checked = true;
+      thumbBox.innerHTML = '<i class="icon-stamp" aria-hidden="true"></i>';
+      nameEl.textContent = "Will be removed when you save. Invoices then print the text-only box.";
+      show.checked = false;
+      if (mode) mode.hidden = true;
+      undo.hidden = false;
+      setPreview("");
+    });
+    undo.addEventListener("click", function () {
+      input.value = "";
+      removeFlag.checked = false;
+      thumbBox.innerHTML = thumbHtml;
+      nameEl.textContent = nameText;
+      show.checked = savedShow;
+      if (mode) mode.hidden = false;
+      undo.hidden = true;
+      setPreview(savedSrc);
+    });
+    if (mode) mode.addEventListener("change", function (e) {
+      if (e.target.dataset.src) { setPreview(e.target.dataset.src); var t = thumbBox.querySelector("img"); if (t) t.src = e.target.dataset.src; }
+    });
+    [width, show, heading].forEach(function (el) { el.addEventListener("input", refresh); el.addEventListener("change", refresh); });
+    refresh();
+  })();
+</script>
 <%- include('../partials/layout-end') %>

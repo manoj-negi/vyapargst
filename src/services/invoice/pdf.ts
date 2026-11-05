@@ -27,6 +27,7 @@ async function getBrowser() {
 export async function renderInvoicePdf(templateData: Record<string, unknown>): Promise<Buffer> {
   const templatePath = path.join(__dirname, "../../../views/invoices/pdf.ejs");
   const business = templateData.business as { logoPath?: string | null; signaturePath?: string | null } | undefined;
+  const stamp = templateData.stamp as { src: string } | null | undefined;
   const html = await ejs.renderFile(templatePath, {
     ...templateData,
     business: business
@@ -36,6 +37,8 @@ export async function renderInvoicePdf(templateData: Record<string, unknown>): P
           signaturePath: business.signaturePath ? await inlineImage(business.signaturePath) : null,
         }
       : business,
+    // The PDF page has no base URL, so the stamp is embedded like the logo
+    stamp: stamp ? { ...stamp, src: await inlineImage(stamp.src) } : null,
   });
   return renderHtmlToPdf(html);
 }

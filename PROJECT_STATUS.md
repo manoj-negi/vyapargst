@@ -606,3 +606,48 @@ This was a visual change only. Records, routes, APIs, validations, calculations,
   - the iOS build and simulator need Xcode 26+;
   - real-device runs, real share sheets and the file pickers in the native WebViews.
   - The native code paths were exercised only through the simulated bridge. Run the README steps 4–7 once these tools are installed.
+
+## 15. Stamp & signature in the invoice signatory box (2026-11-05)
+
+- **Backup first:** `~/vyapargst-backups/2026-11-05_104004_before-stamp-signature`.
+- **Migration `20261105120000_stamp_signature`** (additive) adds these `Business` fields; `signaturePath` stays the image that is printed:
+
+  | Field | Meaning | Default |
+  |---|---|---|
+  | `signatureOriginalPath` | the upload as received | — |
+  | `signatureCleanPath` | the transparent version | — |
+  | `signatureUseClean` | print the transparent version | true |
+  | `signatureWidthMm` | size on the invoice | 50 |
+  | `signatureOnInvoices` | show on invoices | false |
+  | `signatureHidesHeading` | the image includes "For <business>" | true |
+
+  A business that already had a signature keeps printing it (none did). Applied to the test copies and the real database.
+- **Business Profile → Stamp & signature** (replaces the old Signature uploader):
+  - upload (PNG, JPG or WEBP, up to 8 MB, so a phone photo fits; the logo stays at 2 MB), replace, remove (with Undo before saving);
+  - background: Transparent (recommended) or Original upload;
+  - size slider from 25 to 80 mm, with a to-scale preview of the signatory box;
+  - "Show stamp and signature on invoices";
+  - "The image already includes 'For <business>'", which leaves out the printed heading so it is not duplicated.
+- **Transparent version** (`src/services/business/stamp.ts`, `sharp` 0.35.5):
+  - the paper colour is estimated locally with a max filter (shadows and gradients handled); alpha comes from the distance to the paper; soft edges are un-blended so no halo remains;
+  - empty margins are trimmed; the ink pixels and the wording are untouched, nothing is redrawn, and the original upload is always kept;
+  - a PNG that is already transparent is used as uploaded unless the user chooses otherwise.
+- **Invoices** (`views/invoices/_invoice-document.ejs`, shared by the detail page, print and PDF):
+  - the image is centred above "Authorised Signatory" inside the box, at the chosen width, with its aspect ratio kept (`max-height` 38 mm, margin inside the borders);
+  - the "For THE CITY CART:" heading is left out while the combined image is shown;
+  - text-only box when it is off or not set; never on purchase documents;
+  - the bank details and signatory box stay together across page breaks (`break-inside: avoid`);
+  - the PDF embeds the image as data (like the logo), not a browser URL;
+  - the stamp comes from the current business settings, so it also appears on invoices issued earlier while it is switched on.
+- **Backup / restore:** files are stored in `public/uploads/logos`, which every backup archives (`uploads.tar.gz`) and restore puts back. A test backup contained both the original and the transparent file. Removing the stamp in the profile clears the setting but leaves the files on disk, so older backups and history stay intact.
+- **Verified** (test copy, with a stand-in photo of a blue stamp on unevenly lit grey paper, since the real image has not been uploaded here yet), 19/19:
+  - text-only before setup;
+  - picking a file previews it, turns it on and drops the heading;
+  - saving uses the transparent copy and keeps the original;
+  - on the invoice, the image is loaded, centred above the label, inside the box with its aspect ratio kept, and there is no duplicate heading;
+  - print media;
+  - single-page PDF: 1 page, image embedded, heading left out; 3-page PDF: bank details and signatory together on the last page;
+  - original-background mode at 40 mm;
+  - switching off gives the text box; purchase bills show no stamp; Remove and Undo work.
+  - Regression: build, unit 21/21, integration 20/20, invoice entry 15/15, party autofill 15/15, phone app 46/46. Invoice data, numbering and totals unchanged.
+- **To do by the user:** upload the real stamp photo in Business Profile → Stamp & signature and save.

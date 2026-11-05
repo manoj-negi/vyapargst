@@ -124,7 +124,16 @@ model Business {
   bankAccountHolder String?
   upiId             String?
   upiName           String?
+  // Stamp & signature printed in the signatory box of sale documents (signaturePath is the image used:
+  // the transparent version or the original upload, per signatureUseClean)
   signaturePath     String?
+  signatureOriginalPath String?
+  signatureCleanPath    String?
+  signatureUseClean     Boolean @default(true)
+  signatureWidthMm      Int     @default(50)
+  signatureOnInvoices   Boolean @default(false)
+  // The image already says "For <business>", so the printed heading is left out
+  signatureHidesHeading Boolean @default(true)
   // Printed at the bottom of invoices and estimates
   invoiceTerms      String?
   createdAt      DateTime @default(now())

@@ -151,6 +151,11 @@ export async function buildInvoiceViewModel(invoiceId: string, businessId: strin
     },
     chargesTax: charges.greaterThan(0) ? round2(charges.times(toDecimal(invoice.chargesTaxRate)).dividedBy(100)).toNumber() : 0,
     division: divisionLines(invoice),
+    // Stamp & signature from the current business settings (Business Profile), on sale documents only
+    stamp:
+      invoice.business.signatureOnInvoices && invoice.business.signaturePath && docConfig(invoice.docType).side === "SALE"
+        ? { src: invoice.business.signaturePath, widthMm: invoice.business.signatureWidthMm, hidesHeading: invoice.business.signatureHidesHeading }
+        : null,
     hasLineDiscount: invoice.items.some((item) => toDecimal(item.discount).greaterThan(0)),
     amountInWords: amountInWords(toDecimal(invoice.total).toNumber()),
     stateWithCode,

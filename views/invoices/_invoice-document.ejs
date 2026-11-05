@@ -62,6 +62,9 @@
   .invoice-doc .totals .sep { width: 16px; text-align: center; }
 
   .invoice-doc .footer { border-top: 1px solid #3b4253; }
+  /* The bank details and signatory box stay together on one page */
+  .invoice-doc .footer, .invoice-doc .footer tr { break-inside: avoid; page-break-inside: avoid; }
+  .invoice-doc .signatory-stamp { display: block; max-width: calc(100% - 8px); max-height: 38mm; height: auto; margin: 4px auto 0; object-fit: contain; image-rendering: auto; }
   .invoice-doc .sign-box { width: 140px; height: 50px; border: 1px solid #9ca3af; margin: 24px auto 4px; }
 </style>
 
@@ -291,10 +294,12 @@
     </tr>
   </table>
 
+  <%# Stamp & signature image (Business Profile). It already reads "For <business>", so the printed heading can be left out. Text-only when none is configured. %>
+  <% var stampImg = typeof stamp !== 'undefined' && stamp && stamp.src && !isPurchaseDoc ? stamp : null; %>
   <table class="footer">
     <tr>
       <td class="shade" style="width:50%;">Bank Details:</td>
-      <td class="shade">For <%= business.name.toUpperCase() %>:</td>
+      <td class="shade"><%= stampImg && stampImg.hidesHeading ? '' : 'For ' + business.name.toUpperCase() + ':' %></td>
     </tr>
     <tr>
       <td style="height:100px; line-height: 1.6;">
@@ -304,8 +309,8 @@
         <% if (business.bankAccountHolder) { %><div>Account Holder's Name: <strong><%= business.bankAccountHolder %></strong></div><% } %>
         <% if (business.upiId) { %><div>UPI: <strong><%= business.upiId %></strong><%= business.upiName ? ' (' + business.upiName + ')' : '' %></div><% } %>
       </td>
-      <td class="center" style="vertical-align:bottom; text-align:center;">
-        <% if (business.signaturePath && !isPurchaseDoc) { %><img src="<%= business.signaturePath %>" alt="Signature" style="max-height:60px; max-width:180px; object-fit:contain;"><% } %>
+      <td class="center signatory-cell" style="vertical-align:bottom; text-align:center;">
+        <% if (stampImg) { %><img class="signatory-stamp" src="<%= stampImg.src %>" alt="Stamp and signature" style="width:<%= stampImg.widthMm %>mm;"><% } %>
         <div style="margin-top:4px;">Authorised Signatory</div>
       </td>
     </tr>

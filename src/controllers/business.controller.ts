@@ -5,6 +5,10 @@ import { INDIAN_STATES } from "../lib/indianStates";
 import { GSTIN_REGEX, PAN_REGEX, PHONE_REGEX } from "../lib/validators";
 import { copyStandardHsn } from "../services/hsn/copyStandardHsn";
 import { fieldErrorsFrom } from "../lib/viewHelpers";
+import fs from "node:fs/promises";
+import { clampWidthMm, describeImage, makeTransparent } from "../services/business/stamp";
+
+const checkbox = z.preprocess((v) => v === "on" || v === "1" || v === "true" || v === true, z.boolean());
 
 const businessSchema = z.object({
   name: z.string().trim().min(1, "Business name is required"),
@@ -60,6 +64,12 @@ const businessSchema = z.object({
     .or(z.literal("")),
   upiName: z.string().trim().max(80).optional().or(z.literal("")),
   invoiceTerms: z.string().trim().max(2000).optional().or(z.literal("")),
+  // Stamp & signature (signatory box of sale documents)
+  signatureMode: z.enum(["clean", "original"]).optional(),
+  signatureWidthMm: z.preprocess((v) => (v === "" || v == null ? undefined : v), z.coerce.number().optional()),
+  signatureOnInvoices: checkbox.default(false),
+  signatureHidesHeading: checkbox.default(false),
+  removeSignature: checkbox.default(false),
 });
 
 export async function showBusinessSetup(req: Request, res: Response) {
@@ -95,9 +105,61 @@ export async function saveBusinessSetup(req: Request, res: Response) {
   const data = parsed.data;
   const files = (req.files ?? {}) as Record<string, Express.Multer.File[] | undefined>;
   const logoPath = files.logo?.[0] ? `/uploads/logos/${files.logo[0].filename}` : undefined;
-  const signaturePath = files.signature?.[0] ? `/uploads/logos/${files.signature[0].filename}` : undefined;
+  const signatureFile = files.signature?.[0];
 
   const existing = await prisma.business.findFirst({ where: { ownerId: req.session.userId! } });
+
+  const rerender = async (message: string) => {
+    await Promise.all(Object.values(files).flat().map((f) => f && fs.unlink(f.path).catch(() => {})));
+    return res.status(422).render("business/setup", {
+      title: "Business Profile",
+      activeNav: "business",
+      business: { ...existing, ...req.body, signatureOnInvoices: data.signatureOnInvoices, signatureHidesHeading: data.signatureHidesHeading },
+      states: INDIAN_STATES,
+      errors: [message],
+    });
+  };
+  // The upload limit allows phone photos of a stamp; logos stay at 2 MB
+  if (files.logo?.[0] && files.logo[0].size > 2 * 1024 * 1024) return rerender("The logo can be at most 2 MB.");
+
+  // Stamp & signature: keep the original upload, make a transparent-background copy, print the chosen one
+  let signature: Record<string, unknown> = {};
+  let signatureNote = "";
+  if (data.removeSignature && !signatureFile) {
+    signature = { signaturePath: null, signatureOriginalPath: null, signatureCleanPath: null, signatureOnInvoices: false };
+  } else if (signatureFile) {
+    let info;
+    try {
+      info = await describeImage(signatureFile.path);
+    } catch (err) {
+      return rerender(err instanceof Error ? err.message : "The stamp image could not be read.");
+    }
+    const originalPath = `/uploads/logos/${signatureFile.filename}`;
+    let cleanPath: string | null = null;
+    try {
+      cleanPath = (await makeTransparent(signatureFile.path)).publicPath;
+    } catch (err) {
+      signatureNote = ` ${err instanceof Error ? err.message : "A transparent version could not be made."} The image is used as uploaded.`;
+    }
+    // A PNG that is already transparent is used as uploaded unless the user picks otherwise
+    const useClean = !!cleanPath && (data.signatureMode ? data.signatureMode === "clean" : !info.hasAlpha);
+    signature = {
+      signatureOriginalPath: originalPath,
+      signatureCleanPath: cleanPath,
+      signatureUseClean: useClean,
+      signaturePath: useClean ? cleanPath : originalPath,
+    };
+  } else if (existing?.signatureOriginalPath && data.signatureMode) {
+    const useClean = data.signatureMode === "clean" && !!existing.signatureCleanPath;
+    signature = { signatureUseClean: useClean, signaturePath: useClean ? existing.signatureCleanPath : existing.signatureOriginalPath };
+  }
+  const hasSignature = signature.signaturePath !== undefined ? !!signature.signaturePath : !!existing?.signaturePath;
+  signature = {
+    ...signature,
+    signatureWidthMm: clampWidthMm(data.signatureWidthMm ?? existing?.signatureWidthMm ?? 50),
+    signatureHidesHeading: data.signatureHidesHeading,
+    ...(data.removeSignature && !signatureFile ? {} : { signatureOnInvoices: hasSignature && data.signatureOnInvoices }),
+  };
 
   const businessData = {
     name: data.name,
@@ -121,7 +183,7 @@ export async function saveBusinessSetup(req: Request, res: Response) {
     upiName: data.upiName || null,
     invoiceTerms: data.invoiceTerms || null,
     ...(logoPath ? { logoPath } : {}),
-    ...(signaturePath ? { signaturePath } : {}),
+    ...signature,
   };
 
   let business;
@@ -139,6 +201,6 @@ export async function saveBusinessSetup(req: Request, res: Response) {
   }
 
   req.session.businessId = business.id;
-  req.session.flash = { type: "success", message: existing ? "Business profile saved. New documents will use these details." : "Business created." };
+  req.session.flash = { type: "success", message: (existing ? "Business profile saved. New documents will use these details." : "Business created.") + signatureNote };
   res.redirect(existing ? "/business/setup" : "/dashboard");
 }
