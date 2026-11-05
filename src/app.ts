@@ -34,6 +34,11 @@ export function createApp() {
   app.use(express.json());
   app.use(express.static(path.join(__dirname, "../public")));
 
+  // Liveness check used by the mobile app's connection screen. No session, no data.
+  app.get("/healthz", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({ ok: true });
+  });
+
   const sessionPool = new Pool({ connectionString: env.databaseUrl });
   const PgSession = connectPgSimple(session);
 
@@ -75,6 +80,9 @@ export function createApp() {
     res.locals.userName = req.session.userName || "";
     res.locals.fieldErrors = {};
     res.locals.currentPath = req.path;
+    // The Android/iOS app (mobile-app/) appends this to its WebView user agent; pages then load the
+    // native helpers. Only presentation depends on it, never permissions or data.
+    res.locals.isNativeApp = /\bTheCityCartApp\//.test(req.get("User-Agent") || "");
     if (req.session.flash) {
       res.locals.flash = req.session.flash;
       req.session.flash = undefined;

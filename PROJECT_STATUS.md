@@ -547,3 +547,62 @@ This was a visual change only. Records, routes, APIs, validations, calculations,
   - save, reopen and print show "Section: HR" plus a Department line only when filled (PDF too);
   - opening an invoice keeps its saved values, and the party record is unchanged.
 - **Re-run:** discount checks (the party change now prompts once, with the Section already filled), Section/Department display checks, invoice entry 15/15, build, unit 21/21, integration 20/20.
+
+## 14. Android and iOS apps (Capacitor 8, `mobile-app/`, 2026-11-05)
+
+- **Checkpoint first:** commit `8bcca9d` was pushed to `ui-updates` before any mobile work.
+- **Design:**
+  - every screen is rendered by the backend (EJS), so there is no standalone frontend to package. The apps open the same backend in a native WebView (`server.url` per environment), keeping one frontend and one set of business logic and data;
+  - the packaged `www/` holds only the "Connection required" screen with Retry (`server.errorPath`);
+  - the app is identified by the user-agent suffix `TheCityCartApp/<version>`; only then does the layout load `public/js/vendor/capacitor-bridge.js` (built from `mobile-app/bridge` with esbuild, `@capacitor/core` 8.6.0) and `public/js/native.js`.
+- **Native behaviour** (`public/js/native.js`):
+  - PDF and CSV downloads (invoice PDF, Save & print, the Print button, report and statement exports) are fetched with the session, written to the app cache (Filesystem) and opened in the share sheet (Share); closing the share sheet is not treated as an error;
+  - Android Back closes, in order, a dialog, the drawer, a menu or item suggestions; then goes back a page (the unsaved-changes guard asks); on the dashboard it minimises the app;
+  - other websites open in the in-app browser;
+  - keyboard events hide the bottom bars and keep the field in view;
+  - splash hidden on load; dark system-bar icons;
+  - a connection check when the app returns to the foreground.
+- **Phone layout** (shared CSS and JS, so phone browsers get it too; desktop unchanged):
+  - bottom navigation: Dashboard, Sales, Items, Parties, More (the More tab opens the full menu);
+  - safe areas (`viewport-fit=cover`), 44px touch targets, 16px inputs (no iOS zoom);
+  - Save bars above the bottom navigation; scroll padding so focused fields stay clear of the bars;
+  - invoice lines as cards; list tables as cards; filters behind a "Filters (n)" button; keyboard hints hidden on touch screens;
+  - a "No connection" banner with Retry (website and app).
+  - Backend: `GET /healthz`.
+- **Environments** (`mobile-app/config/environments.mjs`):
+
+  | Environment | Server address |
+  |---|---|
+  | android-emulator | `http://10.0.2.2:3000` |
+  | ios-simulator | `http://localhost:3000` |
+  | device | the Mac's Wi-Fi IP, auto-detected or `MOBILE_DEV_HOST` |
+  | production | `MOBILE_PRODUCTION_URL`, which must be a public https address |
+
+- **Network security:**
+  - cleartext is allowed only in Android debug builds (`src/debug` network security config) and the iOS Debug configuration (`Info-Debug.plist`, local networking);
+  - release builds are HTTPS-only, and a Gradle check refuses a release build without an https server;
+  - WebView debugging is off in production, and Android `allowBackup` is off;
+  - no credentials are in the app; sign-in uses the existing session cookie on the same origin, so no CORS changes were needed.
+- **Store preparation:**
+  - app ID and name come from `MOBILE_APP_ID` / `MOBILE_APP_NAME` (default `com.thecitycart.billing`, "THE CITY CART");
+  - icons and splash are generated from the brand logo (`npm run assets`); `npm run version:set`;
+  - an Android signing hook reads the git-ignored `keystore.properties`; signing steps for both stores are in `mobile-app/README.md`;
+  - permissions: Android `INTERNET`; iOS a camera reason string (the upload fields offer Take Photo), with Local Network in Debug only.
+  - Note: Capacitor documents `server.url` as meant for live reload, and Apple guideline 4.2 applies to web-content apps; the README covers this. Nothing was published or purchased.
+- **Verified here:**
+  - website type check, build and unit tests 21/21; invoice entry 15/15; party autofill 15/15;
+  - mobile unit tests 3/3 (addresses, https-only production);
+  - `cap add android` / `cap add ios`, `cap sync`, `cap doctor` ("looking great" for both); production sync writes https, no cleartext and no WebView debugging.
+  - **Phone checks** in Chromium at 390×844 with the app's user agent and a simulated Capacitor 8 native side, 46/46:
+    - login, bottom navigation, More drawer, the Back cases, unsaved-changes prompt on Back;
+    - party autofill and previous discount on the phone;
+    - Save bar above the navigation, touch targets, keyboard hiding;
+    - the real PDF bytes saved and shared for Save & print, the PDF button and Print;
+    - CSV export, share cancel, external links in the in-app browser;
+    - offline banner and the offline download message;
+    - no sideways scrolling on 12 screens; the website not loading native scripts; desktop without the bottom navigation.
+- **Not verified on this Mac, because the tools are not installed:**
+  - Gradle builds, the debug APK and the Android emulator need Android Studio 2025.2.1+ and an SDK;
+  - the iOS build and simulator need Xcode 26+;
+  - real-device runs, real share sheets and the file pickers in the native WebViews.
+  - The native code paths were exercised only through the simulated bridge. Run the README steps 4–7 once these tools are installed.

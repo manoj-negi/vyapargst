@@ -5,6 +5,7 @@
   <title><%= typeof title !== 'undefined' ? title + ' · The City Cart' : 'The City Cart' %></title>
   <%# Applied before paint so a collapsed sidebar does not flash open %>
   <script>try { if (localStorage.getItem('sidebarCollapsed') === '1') document.documentElement.classList.add('sb-collapsed'); } catch (e) {}</script>
+  <% if (typeof isNativeApp !== 'undefined' && isNativeApp) { %><script>document.documentElement.classList.add('native-app');</script><% } %>
 </head>
 <body>
   <a href="#main" class="skip-link">Skip to content</a>

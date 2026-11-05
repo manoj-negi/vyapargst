@@ -1113,3 +1113,127 @@ a.status-badge:hover { filter: brightness(0.97); }
 /* Keyboard focus keeps the raised look of filled buttons under the ring */
 .btn-primary:focus-visible, .btn-primary-app:focus-visible, .btn-accent:focus-visible, .sale-btn-save:focus-visible { box-shadow: var(--focus-ring), var(--sh-primary); }
 .btn-danger:focus-visible { box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.35), var(--sh-danger); }
+
+/* ===================================================================
+   Phones (website and the Android/iOS app): bottom navigation, safe areas,
+   touch targets, keyboard-aware action bars, connection banner
+   =================================================================== */
+:root { --bottom-nav-h: 0px; --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px); --safe-right: env(safe-area-inset-right, 0px); }
+.bottom-nav { display: none; }
+@media (max-width: 991.98px) {
+  :root { --bottom-nav-h: 60px; }
+  .bottom-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 32;
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    height: calc(var(--bottom-nav-h) + var(--safe-bottom));
+    padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+    background: rgba(255, 255, 255, 0.96); backdrop-filter: saturate(1.6) blur(12px); -webkit-backdrop-filter: saturate(1.6) blur(12px);
+    border-top: 1px solid var(--border); box-shadow: 0 -8px 20px -16px rgba(18, 24, 64, 0.45);
+  }
+  .bottom-nav-item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-height: 44px; padding: 6px 2px; border: 0; background: none;
+    font-size: 0.6875rem; font-weight: 600; color: var(--text-muted); text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bottom-nav-item i { font-size: 21px; line-height: 1; }
+  .bottom-nav-item.active { color: var(--indigo-700); }
+  .bottom-nav-item.active i { filter: drop-shadow(0 3px 6px rgba(79, 70, 229, 0.35)); }
+  .bottom-nav-item:focus-visible { outline: 2px solid var(--indigo-500); outline-offset: -4px; border-radius: 10px; }
+  /* Content and sticky bars stay above the bottom navigation */
+  .main-content { padding-bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 24px); }
+  .action-bar, .sale-actionbar { bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 8px); }
+  .toast-container { top: var(--safe-top) !important; }
+  /* Fields scrolled into view (focus, keyboard) land clear of the top bar, Save bar and bottom navigation */
+  html { scroll-padding-top: calc(var(--topbar-h) + var(--safe-top) + 12px); scroll-padding-bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 110px); }
+  /* Notches and rounded corners */
+  .topbar { padding-top: var(--safe-top); height: calc(var(--topbar-h) + var(--safe-top)); padding-left: calc(var(--content-pad) + var(--safe-left)); padding-right: calc(var(--content-pad) + var(--safe-right)); }
+  .sidebar { padding-top: var(--safe-top); padding-bottom: var(--safe-bottom); }
+  .main-content { padding-left: calc(var(--content-pad) + var(--safe-left)); padding-right: calc(var(--content-pad) + var(--safe-right)); }
+  /* Comfortable touch targets */
+  .btn:not(.btn-sm), .form-control:not(.form-control-sm), .form-select:not(.form-select-sm) { min-height: 44px; }
+  .btn-sm, .form-control-sm, .form-select-sm { min-height: 38px; }
+  .dropdown-item { padding-top: 10px; padding-bottom: 10px; }
+  .topbar-menu-btn, .account-button { min-width: 44px; min-height: 44px; }
+  /* 16px inputs stop iOS from zooming into the field */
+  input.form-control, select.form-select, textarea.form-control { font-size: 16px; }
+  .sale-items-table .form-control, .sale-items-table .form-select { font-size: 16px; min-height: 40px; }
+  /* Keyboard open (set from the app, or when the visual viewport shrinks): bars step aside */
+  html.keyboard-open .bottom-nav { display: none; }
+  html.keyboard-open .main-content { padding-bottom: 24px; }
+  html.keyboard-open .action-bar, html.keyboard-open .sale-actionbar { position: static; }
+  /* Dialogs fit between the notch and the home indicator */
+  .modal-dialog { margin-top: calc(var(--safe-top) + 8px); margin-bottom: calc(var(--safe-bottom) + 8px); }
+}
+.connection-banner {
+  position: fixed; left: 12px; right: 12px; z-index: 1090;
+  bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 12px);
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  font-size: 0.875rem; font-weight: 500; color: #fff; background: #1f2937; border-radius: var(--r-lg); box-shadow: var(--sh-float);
+}
+.connection-banner span { flex: 1; }
+@media (min-width: 992px) { .connection-banner { left: auto; right: 24px; max-width: 460px; } }
+/* App only: the browser's print dialog is not available in a WebView, so Print shares the PDF instead (native.js) */
+.native-app body { -webkit-touch-callout: none; overscroll-behavior-y: none; }
+.native-app .skip-link { display: none; }
+
+/* Touch screens: keyboard shortcut hints mean nothing there */
+@media (hover: none) and (pointer: coarse) { .kbd-hint, .sale-btn-save kbd, .dropdown-item kbd { display: none !important; } }
+
+/* Phones: each invoice line becomes a card (no sideways scrolling to reach price or discount) */
+@media (max-width: 767.98px) {
+  .sale-items-table { min-width: 0; table-layout: auto; }
+  .sale-items-table thead { display: none; }
+  .sale-items-table, .sale-items-table tbody { display: block; width: 100%; }
+  .sale-items-table tbody tr.invoice-item-row {
+    position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px;
+    margin: 0 0 10px; padding: 12px 12px 10px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface);
+  }
+  .sale-items-table tbody tr.invoice-item-row > td { display: block; padding: 0 !important; border: 0; background: transparent !important; box-shadow: none !important; min-width: 0; text-align: left; }
+  .sale-items-table tbody tr.invoice-item-row > td::before { content: attr(data-label); display: block; margin-bottom: 3px; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+  .sale-items-table td.row-number { display: none !important; }
+  .sale-items-table td.cell-item { grid-column: 1 / -1; padding-right: 36px !important; }
+  .sale-items-table td.cell-del { position: absolute; top: 6px; right: 6px; }
+  .sale-items-table td.cell-del::before { display: none !important; }
+  .sale-items-table td.cell-disc { grid-column: 1 / -1; }
+  .sale-items-table td.cell-unit { align-self: end; padding-bottom: 10px !important; }
+  .sale-items-table .taxable-cell, .sale-items-table .cgst-cell, .sale-items-table .sgst-cell, .sale-items-table .igst-cell, .sale-items-table .gst-rate-cell-label { font-size: 0.875rem; color: var(--text-2); }
+  .sale-items-table td.col-cgst-sgst.d-none, .sale-items-table td.col-igst.d-none { display: none !important; }
+  .sale-items-table td.total-cell { grid-column: 1 / -1; display: flex !important; justify-content: space-between; align-items: baseline; padding-top: 8px !important; border-top: 1px dashed var(--border) !important; font-size: 1rem; }
+  .sale-items-table td.total-cell::before { margin: 0; }
+  .sale-items-table tbody tr.invoice-item-row:focus-within { border-color: var(--indigo-300, #a5b4fc); box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12); }
+  .sale-panel .table-scroll { overflow: visible; }
+  .disc-hint { font-size: 0.75rem; }
+}
+
+/* Phones: list filters fold away behind a "Filters" button (search stays visible) */
+@media (max-width: 767.98px) {
+  .filter-bar.has-filter-toggle > .f:not(.f-search), .filter-bar.has-filter-toggle > .f-actions:not(.f-actions-keep) { display: none; }
+  .filter-bar.has-filter-toggle.filters-open > .f:not(.f-search) { display: block; }
+  .filter-bar.has-filter-toggle.filters-open > .f-actions { display: flex; }
+  .filter-toggle { display: inline-flex; align-items: center; gap: 6px; width: 100%; justify-content: center; }
+}
+@media (min-width: 768px) { .filter-toggle { display: none !important; } }
+
+/* Phones: list tables (invoices, items, parties, payments, expenses) show each row as a card.
+   app.js copies each column heading into data-label; report tables keep their columns and scroll. */
+@media (max-width: 767.98px) {
+  .table-app.table-cards { min-width: 0 !important; table-layout: auto !important; }
+  .table-app.table-cards thead { display: none; }
+  .table-app.table-cards, .table-app.table-cards tbody { display: block; width: 100%; }
+  .table-app.table-cards tbody tr:not([data-static]) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px;
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+  }
+  .table-app.table-cards tbody tr[hidden] { display: none; }
+  .table-app.table-cards tbody tr:not([data-static]) > td { display: block; padding: 0 !important; border: 0 !important; min-width: 0; width: auto !important; text-align: left !important; white-space: normal; box-shadow: none !important; }
+  .table-app.table-cards tbody tr:not([data-static]) > td[data-label]:not([data-label=""])::before { content: attr(data-label); display: block; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+  .table-app.table-cards tbody tr:not([data-static]) > td.card-title { grid-column: 1 / -1; font-size: 1rem; }
+  .table-app.table-cards tbody tr:not([data-static]) > td.card-title::before { display: none !important; }
+  .table-app.table-cards tbody tr:not([data-static]) > td.card-actions { grid-column: 1 / -1; }
+  .table-app.table-cards tbody tr:not([data-static]) > td.card-actions::before { display: none !important; }
+  .table-app.table-cards .row-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .table-app.table-cards .row-actions .btn { min-height: 40px; min-width: 40px; }
+  .table-app.table-cards tbody tr[data-static] > td { display: block; }
+  .table-scroll:has(> .table-cards) { overflow-x: visible; }
+}

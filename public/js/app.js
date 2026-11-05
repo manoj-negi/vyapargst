@@ -29,6 +29,83 @@
     });
     document.addEventListener("keydown", function (e) { if (e.key === "Escape") shell.classList.remove("mobile-open"); });
   }
+  // Bottom navigation "More" (phones) opens the same drawer
+  document.querySelectorAll("[data-open-drawer]").forEach(function (btn) {
+    btn.addEventListener("click", function () { if (shell) shell.classList.add("mobile-open"); });
+  });
+
+  /* ---------- Phones: list tables become cards (CSS); each cell carries its column heading ---------- */
+  function labelCells(table) {
+    var heads = Array.prototype.map.call(table.querySelectorAll("thead th"), function (th) { return th.textContent.trim(); });
+    // The column with the document number / name leads the card; the actions column goes last
+    var titleCol = heads.findIndex(function (h) { return /^(number|item|name|customer|supplier|party|voucher|expense)$/i.test(h); });
+    Array.prototype.forEach.call(table.tBodies[0] ? table.tBodies[0].rows : [], function (tr) {
+      if (tr.hasAttribute("data-static")) return;
+      Array.prototype.forEach.call(tr.cells, function (td, i) {
+        td.setAttribute("data-label", heads[i] || "");
+        td.classList.toggle("card-title", i === titleCol);
+        td.classList.toggle("card-actions", !heads[i] || /^actions$/i.test(heads[i]) || !!td.querySelector(".row-actions"));
+      });
+    });
+  }
+  document.querySelectorAll("table.table-app[data-sortable]").forEach(function (table) {
+    if (table.closest('[data-list-key^="/reports/"]')) return; // reports keep their columns (they scroll sideways)
+    table.classList.add("table-cards");
+    labelCells(table);
+    table.addEventListener("rows:changed", function () { labelCells(table); });
+  });
+
+  /* ---------- Phones: list filters fold behind a "Filters (n)" button; search stays in view ---------- */
+  document.querySelectorAll("form.filter-bar").forEach(function (bar) {
+    var fields = Array.prototype.slice.call(bar.querySelectorAll(":scope > .f:not(.f-search)"));
+    if (!fields.length) return;
+    var active = fields.filter(function (f) {
+      var el = f.querySelector("select, input");
+      return el && el.value && !(el.tagName === "SELECT" && el.selectedIndex === 0);
+    }).length;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-sm btn-outline-secondary filter-toggle";
+    btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML = '<i class="icon-sliders-horizontal" aria-hidden="true"></i> Filters' + (active ? ' <span class="badge text-bg-primary">' + active + "</span>" : "");
+    var search = bar.querySelector(":scope > .f-search");
+    if (search) search.after(btn); else bar.prepend(btn);
+    bar.classList.add("has-filter-toggle");
+    btn.addEventListener("click", function () {
+      var open = bar.classList.toggle("filters-open");
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  });
+
+  /* ---------- Connection lost: a banner with Retry instead of silent failures (website and app) ---------- */
+  function connectionBanner(show) {
+    var bar = document.getElementById("connectionBanner");
+    if (!show) { if (bar) bar.remove(); return; }
+    if (bar) return;
+    bar = document.createElement("div");
+    bar.id = "connectionBanner";
+    bar.className = "connection-banner no-print";
+    bar.setAttribute("role", "alert");
+    bar.innerHTML = '<i class="icon-wifi-off" aria-hidden="true"></i><span>No connection to the server. Changes cannot be saved until it is back.</span><button type="button" class="btn btn-sm btn-light">Retry</button>';
+    bar.querySelector("button").addEventListener("click", function () {
+      fetch("/healthz", { cache: "no-store" }).then(function (r) { if (r.ok) location.reload(); }).catch(function () {});
+    });
+    document.body.appendChild(bar);
+  }
+  window.addEventListener("offline", function () { connectionBanner(true); });
+  window.addEventListener("online", function () { connectionBanner(false); });
+  if (navigator.onLine === false) connectionBanner(true);
+  window.AppConnection = { lost: function () { connectionBanner(true); } };
+
+  /* ---------- On-screen keyboard: bottom bars step aside so they never cover the field being typed in ---------- */
+  if (window.visualViewport) {
+    var setKeyboard = function () {
+      var typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+      root.classList.toggle("keyboard-open", !!typing && window.visualViewport.height < window.innerHeight * 0.78);
+    };
+    window.visualViewport.addEventListener("resize", setKeyboard);
+    document.addEventListener("focusout", function () { setTimeout(setKeyboard, 50); });
+  }
 
   /* ---------- Unsaved changes: <form data-dirty-guard> ----------
      A form is "dirty" only when its values differ from what the page loaded with (or when the

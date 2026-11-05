@@ -111,7 +111,7 @@
 
     <section class="sale-panel">
       <div class="sale-panel-head">
-        <h2 class="sale-panel-title">Items <span class="hint fw-normal ms-2">↑ ↓ to pick from search · Enter to choose</span></h2>
+        <h2 class="sale-panel-title">Items <span class="hint fw-normal ms-2 kbd-hint">↑ ↓ to pick from search · Enter to choose</span></h2>
         <div class="d-flex gap-2">
           <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#newItemModal"><i class="icon-package-plus"></i> New item</button>
           <button type="button" id="addRowBtn" class="btn btn-sm sale-add-row" title="Add row (Alt+A)"><i class="icon-plus"></i> Add row</button>
@@ -252,8 +252,8 @@
 
 <template id="itemRowTemplate">
   <tr class="invoice-item-row">
-    <td class="row-number">1</td>
-    <td>
+    <td class="row-number" data-label="#">1</td>
+    <td class="cell-item" data-label="Item">
       <input type="text" class="form-control form-control-sm item-name-input" data-name="productName" placeholder="Search or type item name" autocomplete="off" required aria-label="Item" role="combobox" aria-autocomplete="list" aria-expanded="false">
       <input type="hidden" class="product-id-input" data-name="productId">
       <input type="hidden" class="hsn-input" data-name="hsn">
@@ -263,10 +263,10 @@
       <div class="autocomplete-menu" role="listbox"></div>
       <div class="stock-hint" aria-live="polite"></div>
     </td>
-    <td><input type="number" class="form-control form-control-sm qty-input" data-name="quantity" min="0.01" step="0.01" value="1" aria-label="Quantity"></td>
-    <td><span class="unit-display">-</span></td>
-    <td><input type="number" class="form-control form-control-sm price-input" data-name="unitPrice" min="0" step="0.01" value="0" aria-label="Price per unit"></td>
-    <td>
+    <td class="cell-qty" data-label="Qty"><input type="number" class="form-control form-control-sm qty-input" data-name="quantity" min="0.01" step="0.01" value="1" aria-label="Quantity"></td>
+    <td class="cell-unit" data-label="Unit"><span class="unit-display">-</span></td>
+    <td class="cell-price" data-label="Price/Unit"><input type="number" class="form-control form-control-sm price-input" data-name="unitPrice" min="0" step="0.01" value="0" aria-label="Price per unit"></td>
+    <td class="cell-disc" data-label="Discount">
       <div class="input-group input-group-sm sale-disc-group">
         <input type="number" class="form-control discount-input" data-name="discountValue" min="0" step="0.01" value="0" aria-label="Discount">
         <select class="form-select discount-type-select" data-name="discountType" aria-label="Discount type">
@@ -276,13 +276,13 @@
       </div>
       <div class="disc-hint" aria-live="polite"></div>
     </td>
-    <td class="taxable-cell">₹0.00</td>
-    <td class="gst-rate-cell-label">0%</td>
-    <td class="cgst-cell col-cgst-sgst">₹0.00</td>
-    <td class="sgst-cell col-cgst-sgst">₹0.00</td>
-    <td class="igst-cell col-igst d-none">₹0.00</td>
-    <td class="total-cell fw-semibold">₹0.00</td>
-    <td><button type="button" class="sale-remove-row remove-row-btn" title="Remove row" aria-label="Remove row" tabindex="-1"><i class="icon-trash-2"></i></button></td>
+    <td class="taxable-cell" data-label="Taxable">₹0.00</td>
+    <td class="gst-rate-cell-label" data-label="GST">0%</td>
+    <td class="cgst-cell col-cgst-sgst" data-label="CGST">₹0.00</td>
+    <td class="sgst-cell col-cgst-sgst" data-label="SGST">₹0.00</td>
+    <td class="igst-cell col-igst d-none" data-label="IGST">₹0.00</td>
+    <td class="total-cell fw-semibold" data-label="Total">₹0.00</td>
+    <td class="cell-del"><button type="button" class="sale-remove-row remove-row-btn" title="Remove row" aria-label="Remove row" tabindex="-1"><i class="icon-trash-2"></i></button></td>
   </tr>
 </template>
 
