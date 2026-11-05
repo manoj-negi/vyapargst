@@ -49,17 +49,20 @@ export async function makeTransparent(sourceFile: string): Promise<{ publicPath:
     .toBuffer({ resolveWithObject: true });
 
   const out = Buffer.alloc(width * height * 4);
-  const T0 = 28; // distance from paper below which a pixel is paper
-  const T1 = 95; // distance from paper above which a pixel is solid ink
-  let minX = width, minY = height, maxX = -1, maxY = -1;
+  const T0 = 28; // score below which a pixel is paper
+  const T1 = 95; // score above which a pixel is solid ink
+  const TEXTURE = 18; // grey darkening ignored as paper grain, creases and shading
+  const rows = new Uint32Array(height), cols = new Uint32Array(width);
   for (let i = 0, p = 0; i < width * height; i++, p += 3) {
     const r = data[p], g = data[p + 1], b = data[p + 2];
     const br = bg[p], bgc = bg[p + 1], bb = bg[p + 2];
-    // Ink is darker and/or more coloured than the paper
-    const dist = Math.sqrt((r - br) ** 2 + (g - bgc) ** 2 + (b - bb) ** 2);
+    // Ink differs from the paper by colour (blue/violet/red stamp ink) or by being clearly darker
+    // (black pen); grey grain and creases differ only slightly in brightness
     const darker = (br + bgc + bb - r - g - b) / 3;
-    // Paper at or brighter than the local paper colour is never ink
-    const score = darker <= 0 ? 0 : Math.max(dist, darker * 1.2);
+    const dCb = b - (r + g) / 2 - (bb - (br + bgc) / 2);
+    const dCr = r - g - (br - bgc);
+    const chroma = Math.sqrt(dCb * dCb + dCr * dCr);
+    const score = darker <= 0 ? 0 : Math.max(chroma * 1.4 * Math.min(1, darker / 12), darker - TEXTURE);
     let a = (score - T0) / (T1 - T0);
     a = a <= 0 ? 0 : a >= 1 ? 1 : a * a * (3 - 2 * a);
     const o = i * 4;
@@ -69,16 +72,19 @@ export async function makeTransparent(sourceFile: string): Promise<{ publicPath:
       out[o + 1] = Math.max(0, Math.min(255, Math.round((g - bgc * (1 - a)) / a)));
       out[o + 2] = Math.max(0, Math.min(255, Math.round((b - bb * (1 - a)) / a)));
       out[o + 3] = Math.round(a * 255);
-      if (a > 0.35) {
-        const x = i % width, y = (i / width) | 0;
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
+      if (a > 0.5) {
+        rows[(i / width) | 0]++;
+        cols[i % width]++;
       }
     }
   }
-  if (maxX < 0) throw new Error("No stamp or signature was found in the image. Try a clearer photo on plain paper.");
+  // Edges of the stamp: rows/columns with a few solid ink pixels (lone specks are ignored)
+  const MIN = 3;
+  const first = (arr: Uint32Array) => arr.findIndex((n) => n >= MIN);
+  const last = (arr: Uint32Array) => arr.length - 1 - Array.from(arr).reverse().findIndex((n) => n >= MIN);
+  const minY = first(rows), minX = first(cols);
+  if (minX < 0 || minY < 0) throw new Error("No stamp or signature was found in the image. Try a clearer photo on plain paper.");
+  const maxY = last(rows), maxX = last(cols);
 
   // Keep a small margin around the ink so nothing touches the edge
   const pad = Math.round(Math.max(maxX - minX, maxY - minY) * 0.03) + 4;

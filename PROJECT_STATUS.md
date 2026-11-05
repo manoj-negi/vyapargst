@@ -650,4 +650,7 @@ This was a visual change only. Records, routes, APIs, validations, calculations,
   - original-background mode at 40 mm;
   - switching off gives the text box; purchase bills show no stamp; Remove and Undo work.
   - Regression: build, unit 21/21, integration 20/20, invoice entry 15/15, party autofill 15/15, phone app 46/46. Invoice data, numbering and totals unchanged.
-- **To do by the user:** upload the real stamp photo in Business Profile → Stamp & signature and save.
+- **Real stamp applied** (at the user's request, after backup `~/vyapargst-backups/2026-11-05_113414_before-applying-stamp`):
+  - `public/uploads/stamp.jpeg` was copied into managed storage (`/uploads/logos/0223144d-….jpeg`, original kept, `stamp.jpeg` left in place), and its transparent version (`…-transparent.png`, 1281×569) is printed at 50 mm, switched on, with the duplicate heading off. Only the business settings were changed; invoices were not.
+  - Detection was tuned on the real photo: ink is found by colour or clear darkness, grey paper grain and creases up to 18 levels darker are ignored, and lone specks don't stop the margin trim. The checked render of INV-0029's PDF shows the stamp inside the box.
+- `public/uploads/*` (outside the logos and items folders) is now git-ignored too, so photos saved there stay out of the repository.
