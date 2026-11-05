@@ -696,3 +696,9 @@ This was a visual change only. Records, routes, APIs, validations, calculations,
     - phone: below the summary, hidden, no sideways scroll;
     - the API refuses requests without sign-in.
   - Regression: build, unit 28/28, integration 21/21, invoice entry 15/15, party autofill, phone app 46/46, stamp 19/19.
+
+### Fix: app stuck on "Connection required" (2026-11-05)
+- **Cause:** on Android, Capacitor serves only the error page file itself (`server.errorPath`), not its separate CSS, JS or logo files. The page rendered unstyled, and its Retry and auto-retry script never loaded, so an app that started while the phone was offline stayed on that page.
+- **Fix:** `scripts/build-www.mjs` now inlines the stylesheet, config, script and logo into `offline.html` and `index.html`.
+- **Verified on the Android emulator** (API 35, installed with `sdkmanager`) with the rebuilt debug APK: a normal launch reaches the sign-in page at `http://192.168.1.46:3000`; starting in airplane mode shows the connection screen, and after the connection returns the app opens sign-in by itself.
+- The Android SDK, emulator and JDK 21 are now installed in the user's folders (`~/Library/Android/sdk`, `~/.local/java`), with the Android SDK license accepted at the user's request, so `npm run apk:debug` works on this Mac.
