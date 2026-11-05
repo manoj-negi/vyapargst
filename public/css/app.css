@@ -1257,3 +1257,38 @@ html { scroll-padding-bottom: 96px; }
 .stamp-preview-box.is-off img { opacity: 0.25; }
 .stamp-preview-empty { margin: auto 0 8px; font-size: 11px; color: var(--text-muted); }
 @media (max-width: 767.98px) { .stamp-setup { grid-template-columns: 1fr; } }
+
+/* Private "Invoice profit" card on the sale invoice form (owner only; never printed) */
+.profit-card { flex: 1 1 100%; width: 100%; max-width: 340px; margin-left: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--hl), var(--sh-1); font-size: 0.8125rem; }
+.profit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.profit-title { display: flex; align-items: center; gap: 6px; margin: 0; font-family: var(--font-display); font-size: 0.875rem; font-weight: 700; color: var(--text); }
+.profit-private { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; font-family: var(--font-ui); font-size: 0.6875rem; font-weight: 600; color: var(--text-muted); background: var(--n-100, #f1f3f7); border-radius: 999px; }
+.profit-eye { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--text-2); font-size: 17px; }
+.profit-eye:hover, .profit-eye:focus-visible { color: var(--indigo-700); border-color: var(--indigo-300, #a5b4fc); background: var(--indigo-50); }
+.profit-eye[aria-pressed="true"] { color: var(--indigo-700); background: var(--indigo-50); }
+.profit-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 4px 0; }
+.profit-row span { color: var(--text-2); }
+.profit-row small { color: var(--text-muted); }
+.profit-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.profit-masked strong { letter-spacing: 0.15em; color: var(--text-muted); }
+.profit-total { margin-top: 2px; padding-top: 7px; border-top: 1px dashed var(--border); }
+.profit-total strong { font-family: var(--font-display); font-size: 1.05rem; }
+.profit-total.gain strong { color: var(--teal-700); }
+.profit-card .loss, .profit-total.loss strong { color: var(--rose-700); }
+.profit-note { margin-top: 6px; font-size: 0.75rem; color: var(--text-muted); }
+.profit-warn { margin-top: 8px; padding: 6px 8px; font-size: 0.75rem; color: var(--amber-700); background: var(--amber-50); border-radius: var(--r-sm); }
+.profit-details { margin-top: 8px; }
+.profit-details summary { cursor: pointer; font-size: 0.75rem; font-weight: 600; color: var(--indigo-700); }
+.profit-lines { margin: 6px 0 0; padding: 0; list-style: none; }
+.profit-line { padding: 7px 0; border-bottom: 1px solid var(--border); }
+.profit-line:last-child { border-bottom: 0; }
+.profit-line-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.profit-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 4px 0 0; }
+.profit-figs dt { font-size: 0.625rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.profit-figs dd { margin: 0; font-size: 0.75rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.profit-item { font-weight: 600; color: var(--text); }
+.profit-missing { font-weight: 600; color: var(--rose-700); }
+.profit-src { color: var(--text-muted); font-size: 0.6875rem; }
+.profit-slot-mobile:empty { display: none; }
+@media (max-width: 991.98px) { .profit-slot-mobile { grid-column: 1 / -1; } .profit-card { max-width: none; margin: 0; } }
+@media print { .profit-card, .profit-slot-mobile, [data-profit-card] { display: none !important; } }

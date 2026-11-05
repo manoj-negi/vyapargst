@@ -12,6 +12,7 @@ import { renderInvoicePdf } from "../services/invoice/pdf";
 import { createVoucher } from "../services/payments/paymentService";
 import { fieldErrorsFrom } from "../lib/viewHelpers";
 import { loadFormOptions } from "./products.controller";
+import { canViewProfit } from "../lib/permissions";
 
 const blankToUndefined = (v: unknown) => (v === "" || v === null ? undefined : v);
 const optionalDate = z.preprocess(blankToUndefined, z.coerce.date().optional());
@@ -101,7 +102,8 @@ async function partiesFor(businessId: string, config: DocTypeConfig) {
 
 /** Items shown on a form: the saved lines when editing, or lines copied from an estimate / original invoice. */
 function formItems(items: Prisma.SaleInvoiceItemGetPayload<{ include: { product: { select: { priceType: true; purchasePriceType: true } } } }>[], config: DocTypeConfig) {
-  return items.map(({ product, ...item }) => ({
+  // Saved costs stay on the server: the profit panel fetches them from the owner-only API
+  return items.map(({ product, unitCost: _cost, costBasis: _basis, ...item }) => ({
     ...item,
     // Older invoices did not store the price type; fall back to the item's current setting.
     priceType: item.priceType ?? (config.side === "PURCHASE" ? product?.purchasePriceType : product?.priceType) ?? "EXCLUSIVE",
@@ -124,6 +126,8 @@ async function renderForm(req: Request, res: Response, config: DocTypeConfig, op
     clientToken: (req.body && typeof req.body.clientToken === "string" && req.body.clientToken) || crypto.randomUUID(),
     taxRates: await prisma.taxMaster.findMany({ where: { businessId: business.id, isActive: true }, orderBy: { rate: "asc" } }),
     unitOptions: (await loadFormOptions(business.id)).units,
+    // Private profit panel (sale invoices, owner only; the API checks this again)
+    showProfit: config.docType === "SALE_INVOICE" && canViewProfit(req, res),
   });
 }
 

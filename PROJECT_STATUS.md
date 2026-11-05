@@ -654,3 +654,45 @@ This was a visual change only. Records, routes, APIs, validations, calculations,
   - `public/uploads/stamp.jpeg` was copied into managed storage (`/uploads/logos/0223144d-….jpeg`, original kept, `stamp.jpeg` left in place), and its transparent version (`…-transparent.png`, 1281×569) is printed at 50 mm, switched on, with the duplicate heading off. Only the business settings were changed; invoices were not.
   - Detection was tuned on the real photo: ink is found by colour or clear darkness, grey paper grain and creases up to 18 levels darker are ignored, and lone specks don't stop the margin trim. The checked render of INV-0029's PDF shows the stamp inside the box.
 - `public/uploads/*` (outside the logos and items folders) is now git-ignored too, so photos saved there stay out of the repository.
+
+## 16. Private "Invoice profit" panel on the sale invoice form (2026-11-05)
+
+- **Where:**
+  - desktop: in the free space under Date / Due Date on the sale invoice create and edit form;
+  - phones: moved below the invoice summary.
+  - It is not sticky: it sits inside the header area, so it scrolls with the header. A sticky side rail would need a new column layout.
+  - Sale invoices only (not estimates, returns or purchases).
+- **Privacy:**
+  - hidden on every load, reload and switch of invoice, and when the page is restored from the back/forward cache. Nothing is remembered;
+  - the hidden state shows "••••" with an eye button whose label is "Show profit" or "Hide profit";
+  - figures are fetched from `POST /api/invoices/profit` only after the eye is clicked, and hiding removes them from the page;
+  - the API checks `canViewProfit` (`src/lib/permissions.ts`: the business owner; today every user owns their business, and a staff role would need an explicit permission there), so a hidden eye is not the only protection;
+  - the card has `no-print`, a print rule hides it, and the customer templates (`_invoice-document`, PDF) never include it;
+  - saved costs are stripped from the edit page's embedded line data.
+  - Note: the item search API already returned `purchasePrice` before this change (the purchase forms use it); restrict it if non-owner roles are added.
+- **Calculation** (`src/services/profit/profitService.ts`, Decimal arithmetic, rounded to the paisa per line):
+  - net sales = each line's GST-exclusive taxable value after its own discount, times the same invoice-discount ratio `calculateInvoiceTotals` uses, so it always equals the invoice's taxable item amount;
+  - cost: the app has no inventory costing (stock movements carry no cost), so the cost is the item's saved purchase price, labelled an estimate. Prices entered with tax are converted to excluding GST. Purchase GST is excluded for a GST-registered business (input credit) and included for an unregistered one;
+  - units: costs are per base unit; a line sold in the item's second unit is divided by the conversion rate (1 base = N second units); any other unit counts as cost missing;
+  - a missing price, a ₹0 price on a product (services may be ₹0) or a typed item gives "Cost missing", never zero. The line is left out of profit and margin, which cover costed lines only, and the estimate is marked incomplete;
+  - margin = estimated gross profit ÷ costed net sales × 100, or "—" when that is zero; losses are shown in red with "(loss)";
+  - charges and round-off are not part of item profit and are named; "Other business expenses are not deducted";
+  - updates as items, quantities, prices and discounts change (after the existing live calculation).
+- **Saved costs (migration `20261105160000_invoice_line_cost`, additive):**
+  - `SaleInvoiceItem.unitCost` (per unit of the line, excluding recoverable GST) and `costBasis` (`purchase-price` or `missing`) are saved on new sale invoice lines;
+  - when editing, a line already on the invoice keeps its saved cost, including "none" on older invoices, so no history is invented; new lines take today's cost;
+  - existing lines stay NULL. The panel then uses today's purchase prices and says "saved before costs were recorded … (estimate)";
+  - backup `~/vyapargst-backups/2026-11-05_160013_before-invoice-line-cost`; applied to the test databases and the real one.
+- **Verified:**
+  - unit tests 7/7: % and ₹ line discounts, invoice discount spread, tax-inclusive sale and purchase prices, unregistered GST, box/piece conversion and unknown unit, missing and ₹0 costs, loss, zero sales, charges and round-off, saved cost preferred;
+  - integration: saved on create, unchanged by a later price change and edits, a new typed line marked missing, no back-fill on older invoices, none on estimates; totals unchanged;
+  - browser (test copy) 36/36:
+    - hidden by default with no figures in the page; reveal and hide labels;
+    - net sales equal the invoice's taxable amount through quantity, % and ₹ line discounts and the invoice discount; cost and margin as calculated; charges excluded;
+    - cost missing and incomplete; loss; zero sales showing "—";
+    - after revealing and saving: no profit on the details page source, in print, in the downloaded PDF text or in the sales CSV;
+    - edit page source has no costs; reopen and reload start hidden; saved cost used on edit; older invoice labelled as an estimate;
+    - no panel on estimate, purchase or return forms;
+    - phone: below the summary, hidden, no sideways scroll;
+    - the API refuses requests without sign-in.
+  - Regression: build, unit 28/28, integration 21/21, invoice entry 15/15, party autofill, phone app 46/46, stamp 19/19.

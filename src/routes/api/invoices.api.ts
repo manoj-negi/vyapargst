@@ -4,6 +4,9 @@ import { requireBusiness } from "../../middleware/auth";
 import { calculateInvoiceTotals, calculateLineItem, isIntraState } from "../../services/gst/gstEngine";
 import { previousDiscounts } from "../../services/documents/discountHistory";
 import { viewHelpers } from "../../lib/viewHelpers";
+import { prisma } from "../../lib/prisma";
+import { canViewProfit } from "../../lib/permissions";
+import { computeProfit } from "../../services/profit/profitService";
 
 export const invoicesApiRouter = Router();
 
@@ -132,4 +135,71 @@ invoicesApiRouter.get("/api/invoices/previous-discounts", async (req, res) => {
     Object.entries(found).map(([pid, d]) => [pid, { ...d, invoiceDate: d.invoiceDate.toISOString(), invoiceDateLabel: viewHelpers.fdate(d.invoiceDate) }])
   );
   res.json({ discounts });
+});
+
+const profitSchema = calcSchema.extend({
+  items: z.array(
+    calcItemSchema.extend({
+      productId: z.string().trim().nullish(),
+      productName: z.string().trim().default(""),
+      unit: z.string().trim().nullish(),
+    })
+  ).max(500),
+  invoiceId: z.string().trim().optional(),
+});
+
+/**
+ * Estimated gross profit for the invoice being entered (private panel on the sale invoice form).
+ * Owner only, checked here; nothing is saved. Costs saved with an existing invoice take precedence
+ * over today's purchase prices.
+ */
+invoicesApiRouter.post("/api/invoices/profit", async (req, res) => {
+  if (!canViewProfit(req, res)) return res.status(403).json({ error: "Only the business owner can see profit." });
+  const business = res.locals.business;
+  const parsed = profitSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(422).json({ error: parsed.error.errors.map((e) => e.message).join("; ") });
+  const data = parsed.data;
+  const items = data.items.filter((i) => i.quantity > 0);
+
+  const ids = Array.from(new Set(items.map((i) => i.productId).filter((id): id is string => !!id)));
+  const [products, saved] = await Promise.all([
+    prisma.product.findMany({ where: { businessId: business.id, id: { in: ids } }, include: { tax: true, unit: true, secondaryUnit: true } }),
+    data.invoiceId
+      ? prisma.saleInvoiceItem.findMany({
+          where: { invoice: { id: data.invoiceId, businessId: business.id, docType: "SALE_INVOICE" } },
+          select: { productId: true, unit: true, unitCost: true, costBasis: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  try {
+    const result = computeProfit({
+      businessState: business.state,
+      partyState: data.customerState,
+      gstRegistered: business.gstRegistered,
+      products: new Map(products.map((p) => [p.id, p])),
+      lines: items.map((i) => {
+        const prior = i.productId ? saved.find((s) => s.productId === i.productId && (s.unit || "") === (i.unit || "")) : undefined;
+        return {
+          productId: i.productId || null,
+          productName: i.productName,
+          unit: i.unit || null,
+          quantity: i.quantity,
+          unitPrice: i.unitPrice,
+          priceType: i.priceType,
+          discountValue: i.discountValue,
+          discountType: i.discountType,
+          gstRate: i.gstRate,
+          savedCost: prior && prior.costBasis ? { unitCost: prior.unitCost, basis: prior.costBasis } : null,
+        };
+      }),
+      invoiceDiscount: { value: data.invoiceDiscount?.value ?? 0, type: data.invoiceDiscount?.type ?? "PERCENTAGE" },
+      charges: { amount: data.charges?.amount ?? 0, gstRate: data.charges?.gstRate ?? 0 },
+      roundOffMode: data.manualRoundOff !== undefined && !isNaN(data.manualRoundOff) ? "MANUAL" : business.settings?.roundOffMode || "AUTOMATIC",
+      manualRoundOff: data.manualRoundOff,
+    });
+    res.set("Cache-Control", "no-store").json({ ...result, editingOlderInvoice: !!data.invoiceId && saved.length > 0 && saved.every((s) => !s.costBasis) });
+  } catch (err) {
+    if (err instanceof RangeError) return res.status(422).json({ error: err.message });
+    throw err;
+  }
 });

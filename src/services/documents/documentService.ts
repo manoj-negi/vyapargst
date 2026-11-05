@@ -12,6 +12,7 @@ import { refreshSettlement, settledAmount } from "../payments/settlement";
 import { createVoucherInTx } from "../payments/paymentService";
 import { writeAudit } from "../audit/audit";
 import { docConfig } from "./docTypes";
+import { unitCostFor } from "../profit/profitService";
 
 type TxClient = Prisma.TransactionClient;
 
@@ -276,8 +277,33 @@ async function validateReturnQuantities(
   }
 }
 
-function lineCreateData(lines: EnrichedLine[], results: LineItemResult[]) {
+/**
+ * Cost basis saved with each sale line (for the owner's estimated profit). A line already on the
+ * invoice being edited keeps the cost it was saved with, including "none" on invoices saved before
+ * costs were recorded, so editing never back-fills a historical cost; new lines take today's cost.
+ */
+async function lineCosts(
+  tx: TxClient,
+  business: BusinessWithSettings,
+  lines: EnrichedLine[],
+  existingItems: { productId: string | null; unit: string | null; unitCost: Prisma.Decimal | null; costBasis: string | null }[]
+): Promise<{ unitCost: string | null; costBasis: string | null }[]> {
+  const ids = Array.from(new Set(lines.map((l) => l.productId).filter((id): id is string => !!id)));
+  const products = await tx.product.findMany({
+    where: { businessId: business.id, id: { in: ids } },
+    include: { tax: true, unit: true, secondaryUnit: true },
+  });
+  return lines.map((line) => {
+    const prior = line.productId ? existingItems.find((e) => e.productId === line.productId && (e.unit || "") === (line.unit || "")) : undefined;
+    if (prior) return { unitCost: prior.unitCost ? prior.unitCost.toString() : null, costBasis: prior.costBasis };
+    const c = unitCostFor(products.find((p) => p.id === line.productId) ?? null, line.unit, business.gstRegistered);
+    return { unitCost: c.unitCost ? c.unitCost.toFixed(4) : null, costBasis: c.basis };
+  });
+}
+
+function lineCreateData(lines: EnrichedLine[], results: LineItemResult[], costs: { unitCost: string | null; costBasis: string | null }[] | null = null) {
   return lines.map((item, i) => ({
+    ...(costs ? costs[i] : {}),
     productId: item.productId || null,
     productName: item.productName.trim(),
     hsn: item.hsn || null,
@@ -390,6 +416,7 @@ export async function saveDocument(
 
         const snapshotLines = [...(existing?.items ?? []), ...(original?.items ?? [])];
         const lines = await enrichLines(tx, business.id, docType, input.items, snapshotLines);
+        const costs = docType === "SALE_INVOICE" ? await lineCosts(tx, business, lines, existing?.items ?? []) : null;
         if (original) await validateReturnQuantities(tx, original, lines, existing?.id ?? null);
 
         const computed = computeDocument(business, party.state, lines, input);
@@ -431,7 +458,7 @@ export async function saveDocument(
           await tx.saleInvoiceItem.deleteMany({ where: { invoiceId: existing.id } });
           doc = await tx.saleInvoice.update({
             where: { id: existing.id },
-            data: { ...header, items: { create: lineCreateData(lines, computed.lineResults) } },
+            data: { ...header, items: { create: lineCreateData(lines, computed.lineResults, costs) } },
           });
         } else {
           const prefix = settings[config.prefixSetting];
@@ -455,7 +482,7 @@ export async function saveDocument(
               receivedAmount: "0",
               balance: money(totals.total),
               paymentStatus: "UNPAID",
-              items: { create: lineCreateData(lines, computed.lineResults) },
+              items: { create: lineCreateData(lines, computed.lineResults, costs) },
             },
           });
         }

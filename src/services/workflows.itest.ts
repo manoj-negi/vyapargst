@@ -472,3 +472,30 @@ describe("previous discounts for a party and item", () => {
     expect(lines29.map((l) => money(l.discount)).sort()).toEqual(["20.00", "3.00"]);
   });
 });
+
+describe("cost saved with sale invoice lines (for estimated profit)", () => {
+  it("records today's cost on new lines, keeps it through edits and price changes, and never back-fills older invoices", async () => {
+    const f = await setup();
+    // Pen: purchase 60 excl. GST; Notebook: purchase 70 entered with 12% tax → 62.50 excl. GST
+    await prisma.product.update({ where: { id: f.book.id }, data: { purchasePriceType: "INCLUSIVE" } });
+    const { document } = await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, items: [line(f.pen, 2, 100), line(f.book, 1, 112, { priceType: "INCLUSIVE" })] });
+    const items = async (id: string) => (await prisma.saleInvoiceItem.findMany({ where: { invoiceId: id }, orderBy: { productName: "asc" } })).map((i) => [i.productName, i.unitCost?.toFixed(2) ?? null, i.costBasis]);
+    expect(await items(document.id)).toEqual([["Notebook", "62.50", "purchase-price"], ["Pen", "60.00", "purchase-price"]]);
+    expect(money(document.total)).toBe("348.00"); // totals unaffected
+
+    // Later purchase-price change, then an edit that adds a line: saved costs stay, the new line takes today's
+    await prisma.product.update({ where: { id: f.pen.id }, data: { purchasePrice: 80 } });
+    const typed: DocumentLineInput = { productId: null, productName: "Gift wrap", quantity: 1, unitPrice: 10, priceType: "EXCLUSIVE", discountValue: 0, discountType: "PERCENTAGE", gstRate: 0 };
+    await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, items: [line(f.pen, 3, 100), line(f.book, 1, 112, { priceType: "INCLUSIVE" }), typed] }, document.id);
+    expect(await items(document.id)).toEqual([["Gift wrap", null, "missing"], ["Notebook", "62.50", "purchase-price"], ["Pen", "60.00", "purchase-price"]]);
+
+    // An invoice saved before costs were recorded keeps no cost when edited
+    await prisma.saleInvoiceItem.updateMany({ where: { invoiceId: document.id }, data: { unitCost: null, costBasis: null } });
+    await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, items: [line(f.pen, 3, 100), line(f.book, 1, 112, { priceType: "INCLUSIVE" })] }, document.id);
+    expect(await items(document.id)).toEqual([["Notebook", null, null], ["Pen", null, null]]);
+
+    // Purchase bills and estimates record no sale cost
+    const { document: est } = await saveDocument(f.ctx, "ESTIMATE", { partyId: f.customer.id, items: [line(f.pen, 1, 100)] });
+    expect(await items(est.id)).toEqual([["Pen", null, null]]);
+  });
+});

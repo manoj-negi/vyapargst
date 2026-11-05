@@ -440,6 +440,11 @@ model SaleInvoiceItem {
   sgst           Decimal     @default(0) @db.Decimal(12, 2)
   igst           Decimal     @default(0) @db.Decimal(12, 2)
   finalAmount    Decimal     @db.Decimal(12, 2)
+  // Cost of one unit of this line (in the line's unit, excluding recoverable purchase GST) when it was
+  // saved; costBasis says where it came from ("purchase-price", or "missing" with unitCost NULL).
+  // Both NULL on lines saved before costs were recorded.
+  unitCost       Decimal?    @db.Decimal(12, 4)
+  costBasis      String?
 
   @@index([invoiceId])
   @@index([productId])

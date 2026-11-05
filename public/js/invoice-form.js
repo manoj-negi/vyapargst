@@ -308,6 +308,7 @@
         return;
       }
       applyCalculation(data);
+      profitAfterRecalc();
     } catch (err) {
       console.error("Calculation failed", err);
     }
@@ -348,6 +349,7 @@
   }
 
   function resetTotalsDisplay() {
+    profitAfterRecalc();
     ["subtotalDisplay", "discountDisplay", "taxableDisplay", "cgstDisplay", "sgstDisplay", "igstDisplay", "cessDisplay", "roundOffDisplay", "grandTotalDisplay"].forEach(
       (id) => (document.getElementById(id).textContent = money(0))
     );
@@ -767,6 +769,104 @@
       const total = Number(document.getElementById("grandTotalHidden").value || 0);
       updatePaymentStatus(total);
     });
+  }
+
+  // ---------- Private profit panel (owner only; values only exist in the page while shown) ----------
+  // Hidden on every page load and never remembered. Revealing fetches /api/invoices/profit (which
+  // checks the owner again); hiding removes the figures from the page. Never part of print/PDF.
+  const profitCard = document.querySelector("[data-profit-card]");
+  let profitShown = false;
+  let profitSeq = 0;
+  let profitTimer;
+  function inr(v) {
+    const n = Number(v);
+    return `${n < 0 ? "−" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  function renderProfit(d) {
+    const body = profitCard.querySelector("[data-profit-body]");
+    const loss = Number(d.grossProfit) < 0;
+    const margin = d.marginPercent === null ? "—" : `${Number(d.marginPercent).toLocaleString("en-IN", { maximumFractionDigits: 1 })}%`;
+    const notes = [];
+    if (!d.complete) notes.push(`<div class="profit-warn"><i class="icon-triangle-alert" aria-hidden="true"></i> Incomplete: ${d.missingCount} item${d.missingCount === 1 ? " has" : "s have"} no cost, so ${d.missingCount === 1 ? "it is" : "they are"} left out of profit and margin.</div>`);
+    if (d.editingOlderInvoice) notes.push(`<div class="profit-note">This invoice was saved before costs were recorded; its lines use today's purchase prices (estimate).</div>`);
+    else if (d.usesCurrentCosts) notes.push(`<div class="profit-note">Cost estimated from each item's saved purchase price (excluding recoverable GST).</div>`);
+    const extras = [];
+    if (Number(d.charges)) extras.push(`charges ${inr(d.charges)}`);
+    if (Number(d.roundOff)) extras.push(`round-off ${inr(d.roundOff)}`);
+    notes.push(`<div class="profit-note">Item sales only: ${extras.length ? extras.join(" and ") + " are" : "delivery/other charges and round-off are"} not included. Other business expenses are not deducted.</div>`);
+    const fig = (label, value, cls) => `<div><dt>${label}</dt><dd class="${cls || ""}">${value}</dd></div>`;
+    const rows = d.lines
+      .map((l) => `<li class="profit-line">
+          <div class="profit-line-head"><span class="profit-item">${escapeHtml(l.productName)}</span>${l.costSource === "missing" ? `<span class="profit-missing">Cost missing</span>` : `<span class="profit-src">${l.costSource === "saved" ? "Saved cost" : "Current cost"}</span>`}</div>
+          ${l.costSource === "missing" ? `<div class="profit-src">${escapeHtml(l.note)}</div>` : ""}
+          <dl class="profit-figs">
+            ${fig("Qty", escapeHtml(l.quantity) + (l.unit ? " " + escapeHtml(l.unit) : ""))}
+            ${fig("Net sales", inr(l.netSales))}
+            ${fig("Cost", l.cost === null ? "—" : inr(l.cost))}
+            ${fig("Profit", l.profit === null ? "—" : inr(l.profit), l.profit !== null && Number(l.profit) < 0 ? "loss" : "")}
+          </dl>
+        </li>`)
+      .join("");
+    body.innerHTML = `
+      <div class="profit-row"><span>Net sales <small>(excl. GST, after discounts)</small></span><strong>${inr(d.netSales)}</strong></div>
+      <div class="profit-row"><span>Cost of items sold</span><strong>${inr(d.cost)}</strong></div>
+      <div class="profit-row profit-total ${loss ? "loss" : "gain"}"><span>Estimated gross profit${loss ? " (loss)" : ""}</span><strong>${inr(d.grossProfit)}</strong></div>
+      <div class="profit-row"><span>Gross margin</span><strong class="${loss ? "loss" : ""}">${margin}</strong></div>
+      ${notes.join("")}
+      ${d.lines.length ? `<details class="profit-details"><summary>Item breakdown (${d.lines.length})</summary>
+        <ul class="profit-lines">${rows}</ul></details>` : ""}`;
+  }
+  async function loadProfit() {
+    if (!profitShown) return;
+    const seq = ++profitSeq;
+    const body = profitCard.querySelector("[data-profit-body]");
+    const payload = collectPayload();
+    if (!payload.items.length) {
+      body.innerHTML = `<div class="profit-note">Add items to see the estimated profit.</div>`;
+      return;
+    }
+    if (form.dataset.invoiceId) payload.invoiceId = form.dataset.invoiceId;
+    try {
+      const res = await fetch("/api/invoices/profit", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload), cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (seq !== profitSeq || !profitShown) return; // hidden again, or a newer request is on its way
+      if (!res.ok) { body.innerHTML = `<div class="profit-warn">${escapeHtml(data.error || "Profit could not be calculated.")}</div>`; return; }
+      renderProfit(data);
+    } catch (err) {
+      if (seq === profitSeq && profitShown) body.innerHTML = `<div class="profit-warn">No connection to the server.</div>`;
+    }
+  }
+  function setProfitShown(show) {
+    if (!profitCard) return;
+    profitShown = show;
+    profitSeq++;
+    const btn = profitCard.querySelector("[data-profit-toggle]");
+    const body = profitCard.querySelector("[data-profit-body]");
+    btn.setAttribute("aria-pressed", show ? "true" : "false");
+    btn.setAttribute("aria-label", show ? "Hide profit" : "Show profit");
+    btn.title = show ? "Hide profit" : "Show profit";
+    btn.querySelector("i").className = show ? "icon-eye-off" : "icon-eye";
+    profitCard.querySelector("[data-profit-masked]").hidden = show;
+    body.hidden = !show;
+    if (show) { body.innerHTML = `<div class="profit-note">Calculating…</div>`; loadProfit(); } else body.innerHTML = ""; // nothing left in the page
+  }
+  function profitAfterRecalc() {
+    if (!profitShown) return;
+    clearTimeout(profitTimer);
+    profitTimer = setTimeout(loadProfit, 150);
+  }
+  if (profitCard) {
+    profitCard.querySelector("[data-profit-toggle]").addEventListener("click", () => setProfitShown(!profitShown));
+    // Phones: the card moves below the invoice summary; desktop: beside the dates
+    const desktopSlot = profitCard.parentElement;
+    const mobileSlot = document.querySelector("[data-profit-slot-mobile]");
+    const mq = window.matchMedia("(max-width: 991.98px)");
+    const place = () => { const target = mq.matches ? mobileSlot : desktopSlot; if (target && profitCard.parentElement !== target) target.appendChild(profitCard); };
+    place();
+    mq.addEventListener("change", place);
+    // A page restored from the back/forward cache starts hidden again
+    window.addEventListener("pageshow", (e) => { if (e.persisted) setProfitShown(false); });
+    window.addEventListener("pagehide", () => setProfitShown(false));
   }
 
   // Double-submit protection and the saving spinner come from app.js (plus the server-side clientToken).

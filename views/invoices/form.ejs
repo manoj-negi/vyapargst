@@ -106,6 +106,20 @@
           <input type="date" name="partyInvoiceDate" id="partyInvoiceDate" class="form-control" value="<%= dateVal(src.partyInvoiceDate) %>">
         </div>
         <% } %>
+        <% if (typeof showProfit !== 'undefined' && showProfit) { %>
+        <%# Owner-only, never printed: the figures are fetched from /api/invoices/profit only after the eye is clicked %>
+        <section class="profit-card no-print" id="profitCard" aria-labelledby="profitTitle" data-profit-card>
+          <div class="profit-head">
+            <h2 class="profit-title" id="profitTitle"><i class="icon-trending-up" aria-hidden="true"></i> Invoice profit <span class="profit-private"><i class="icon-lock" aria-hidden="true"></i> Only you</span></h2>
+            <button type="button" class="profit-eye" aria-pressed="false" aria-controls="profitBody" aria-label="Show profit" title="Show profit" data-profit-toggle><i class="icon-eye" aria-hidden="true"></i></button>
+          </div>
+          <div class="profit-masked" data-profit-masked>
+            <div class="profit-row"><span>Estimated gross profit</span><strong aria-label="hidden">••••</strong></div>
+            <div class="profit-row"><span>Margin</span><strong aria-label="hidden">••••</strong></div>
+          </div>
+          <div class="profit-body" id="profitBody" data-profit-body hidden aria-live="polite"></div>
+        </section>
+        <% } %>
       </div>
     </section>
 
@@ -231,6 +245,7 @@
         </div>
         <input type="hidden" id="grandTotalHidden" value="0">
       </section>
+      <div class="profit-slot-mobile" data-profit-slot-mobile></div>
     </div>
 
     <div class="sale-actionbar">
