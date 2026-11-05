@@ -308,11 +308,10 @@ describe("ledger and reports", () => {
     const gst = await gstSummaryReport(f.business.id, { from: day(1), to: day(31) });
     const salesTotal = sales.footer![0];
     const outward = gst.rows.find((r) => r[0] === "Total outward")!;
-    expect(sales.columns[4]).toBe("Section / Department");
-    expect(sales.columns[6]).toBe("Taxable ₹");
-    expect(outward[3]).toBe(salesTotal[6]); // taxable: 200 + 100 + 50 charges
+    expect(sales.columns.slice(4, 8)).toEqual(["Section", "Department", "GSTIN", "Taxable ₹"]); // no "Unclassified" when there are none
+    expect(outward[3]).toBe(salesTotal[7]); // taxable: 200 + 100 + 50 charges
     expect(outward[3]).toBe("350.00");
-    expect(outward[6]).toBe(salesTotal[9]); // IGST
+    expect(outward[6]).toBe(salesTotal[10]); // IGST
   });
 });
 
@@ -348,40 +347,128 @@ describe("invoices saved by the previous version of the app", () => {
   });
 });
 
-describe("section / department on invoices", () => {
-  it("is stored per invoice, never on the customer, and does not change totals", async () => {
+describe("section and department on invoices", () => {
+  it("are stored separately per invoice, never on the customer, and do not change totals", async () => {
     const f = await setup();
     const before = await prisma.customer.findUniqueOrThrow({ where: { id: f.customer.id } });
-    const { document: a } = await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "  Retail   Asset Hub ", items: [line(f.pen, 1, 100)] });
-    const { document: b } = await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "HRM", items: [line(f.pen, 1, 100)] });
-    const { document: c } = await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "", items: [line(f.pen, 1, 100)] });
+    const save = (over: Partial<DocumentInput>, id?: string) => saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, items: [line(f.pen, 1, 100)], ...over }, id);
+    const { document: onlySection } = await save({ section: "  Retail   Asset Hub " });
+    const { document: onlyDept } = await save({ department: "HRM" });
+    const { document: both } = await save({ section: "GA", department: "Accounts" });
+    const { document: neither } = await save({ section: "", department: "" });
 
-    expect(a.department).toBe("Retail Asset Hub");
-    expect(b.department).toBe("HRM");
-    expect(c.department).toBeNull();
-    expect([a, b, c].map((d) => money(d.total))).toEqual(["118.00", "118.00", "118.00"]);
+    expect([onlySection.section, onlySection.department]).toEqual(["Retail Asset Hub", null]);
+    expect([onlyDept.section, onlyDept.department]).toEqual([null, "HRM"]);
+    expect([both.section, both.department]).toEqual(["GA", "Accounts"]);
+    expect([neither.section, neither.department]).toEqual([null, null]);
+    expect([onlySection, onlyDept, both, neither].every((d) => !d.legacySectionDepartment)).toBe(true);
+    expect([onlySection, both, neither].map((d) => money(d.total))).toEqual(["118.00", "118.00", "118.00"]);
 
-    // Changing one invoice's department leaves the others and the customer alone
-    await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "GA", items: [line(f.pen, 1, 100)] }, a.id);
-    expect((await docOf(a.id)).department).toBe("GA");
-    expect((await docOf(b.id)).department).toBe("HRM");
+    // Printed / previewed with their own labels, only when filled
+    const view = async (id: string) => (await buildInvoiceViewModel(id, f.business.id)).division;
+    expect(await view(onlySection.id)).toEqual([{ label: "Section", value: "Retail Asset Hub" }]);
+    expect(await view(onlyDept.id)).toEqual([{ label: "Department", value: "HRM" }]);
+    expect(await view(both.id)).toEqual([{ label: "Section", value: "GA" }, { label: "Department", value: "Accounts" }]);
+    expect(await view(neither.id)).toEqual([]);
+
+    // Editing one invoice leaves the others and the customer alone
+    await save({ section: "GA", department: "" }, onlySection.id);
+    expect([(await docOf(onlySection.id)).section, (await docOf(onlySection.id)).department]).toEqual(["GA", null]);
+    expect((await docOf(onlyDept.id)).department).toBe("HRM");
     const after = await prisma.customer.findUniqueOrThrow({ where: { id: f.customer.id } });
     expect([after.section, after.department, after.updatedAt.getTime()]).toEqual([before.section, before.department, before.updatedAt.getTime()]);
     expect(await prisma.customer.count({ where: { businessId: f.business.id } })).toBe(3);
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityId: onlySection.id, action: "UPDATE" } });
+    expect(audit.detail).toMatchObject({ previousSection: "Retail Asset Hub", newSection: "GA", previousDepartment: null, newDepartment: null });
 
-    const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityId: a.id, action: "UPDATE" } });
-    expect(audit.detail).toMatchObject({ previousDepartment: "Retail Asset Hub", newDepartment: "GA" });
-
-    // Shown on the invoice view and in the sales register
-    expect((await buildInvoiceViewModel(b.id, f.business.id)).invoice.department).toBe("HRM");
+    // Separate columns in the sales register
     const register = await salesReport(f.business.id, {});
-    const deptCol = register.columns.indexOf("Section / Department");
-    expect(register.rows.map((r) => r[deptCol]).sort()).toEqual(["", "GA", "HRM"]);
+    const [sec, dep] = [register.columns.indexOf("Section"), register.columns.indexOf("Department")];
+    expect(register.columns).not.toContain("Section / Department");
+    expect(register.rows.map((r) => `${r[sec]}|${r[dep]}`).sort()).toEqual(["GA|", "GA|Accounts", "|", "|HRM"].sort());
+  });
+
+  it("keeps an older combined value unclassified until the user classifies it, without changing its text", async () => {
+    const f = await setup();
+    const { document } = await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "HRM", items: [line(f.pen, 1, 100)] });
+    // As the migration leaves values saved under the old combined label
+    await prisma.saleInvoice.update({ where: { id: document.id }, data: { legacySectionDepartment: true } });
+    expect((await buildInvoiceViewModel(document.id, f.business.id)).division).toEqual([{ label: null, value: "HRM" }]);
+
+    // Saved again without classifying (explicitly, or by an older client sending the same text back)
+    await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "HRM", legacySectionDepartment: true, items: [line(f.pen, 2, 100)] }, document.id);
+    await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, department: "HRM", items: [line(f.pen, 2, 100)] }, document.id);
+    let doc = await docOf(document.id);
+    expect([doc.section, doc.department, doc.legacySectionDepartment]).toEqual([null, "HRM", true]);
+    const register = await salesReport(f.business.id, {});
+    expect(register.rows[0][register.columns.indexOf("Unclassified")]).toBe("HRM");
+
+    // Classified as a section: the same text moves to Section; the original stays in the audit trail
+    await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, section: "HRM", department: "", legacySectionDepartment: false, items: [line(f.pen, 2, 100)] }, document.id);
+    doc = await docOf(document.id);
+    expect([doc.section, doc.department, doc.legacySectionDepartment]).toEqual(["HRM", null, false]);
+    const audit = await prisma.auditLog.findMany({ where: { entityId: document.id, action: "UPDATE" }, orderBy: { createdAt: "desc" }, take: 1 });
+    expect(audit[0].detail).toMatchObject({ previousDepartment: "HRM", previousUnclassified: true, newSection: "HRM", newDepartment: null, newUnclassified: false });
   });
 
   it("is ignored on purchase bills", async () => {
     const f = await setup();
-    const { document } = await saveDocument(f.ctx, "PURCHASE_BILL", { partyId: f.supplier.id, department: "Stores", items: [line(f.pen, 1, 60)] });
-    expect(document.department).toBeNull();
+    const { document } = await saveDocument(f.ctx, "PURCHASE_BILL", { partyId: f.supplier.id, section: "Stores", department: "Stores", items: [line(f.pen, 1, 60)] });
+    expect([document.section, document.department]).toEqual([null, null]);
+  });
+});
+
+describe("previous discounts for a party and item", () => {
+  const at = (d: number) => new Date(Date.UTC(2026, 9, d));
+
+  it("uses the latest saved sale invoice's line discount, section / department first, and never estimates, returns or cancelled invoices", async () => {
+    const f = await setup();
+    const sale = (date: Date, over: Partial<DocumentInput>, items: DocumentLineInput[]) =>
+      saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.customer.id, date, items, ...over }).then((r) => r.document);
+
+    // Like INV-0029: 3% on paper and 20% on tissue for Retail Asset Hub
+    const older = await sale(at(10), { section: "Retail Asset Hub" }, [line(f.pen, 1, 100, { discountValue: 2 })]);
+    const inv29 = await sale(at(17), { section: "Retail Asset Hub" }, [line(f.pen, 10, 100, { discountValue: 3 }), line(f.book, 3, 100, { discountValue: 20 })]);
+    // Same day, saved later, another section: wins for the party-wide lookup, not for Retail Asset Hub
+    const ga = await sale(at(17), { section: "GA" }, [line(f.pen, 1, 100, { discountValue: 0 })]);
+    // Fixed ₹ off the line, other customer, estimate, return and a cancelled invoice: none of them count
+    await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.outstation.id, date: at(20), section: "Retail Asset Hub", items: [line(f.pen, 1, 100, { discountValue: 50 })] });
+    await saveDocument(f.ctx, "ESTIMATE", { partyId: f.customer.id, date: at(21), section: "Retail Asset Hub", items: [line(f.pen, 1, 100, { discountValue: 40 })] });
+    await saveDocument(f.ctx, "CREDIT_NOTE", { partyId: f.customer.id, date: at(21), section: "Retail Asset Hub", originalDocId: inv29.id, items: [line(f.pen, 1, 100, { discountValue: 30 })] });
+    const cancelled = await sale(at(22), { section: "Retail Asset Hub" }, [line(f.pen, 1, 100, { discountValue: 25 })]);
+    await cancelDocument(f.ctx, "SALE_INVOICE", cancelled.id, "test");
+
+    const { previousDiscounts } = await import("./documents/discountHistory");
+    const ids = [f.pen.id, f.book.id];
+    const scoped = await previousDiscounts(f.business.id, { customerId: f.customer.id, productIds: ids, section: "retail  asset hub" });
+    expect(scoped[f.pen.id]).toMatchObject({ discountValue: "3.00", discountType: "PERCENTAGE", invoiceNo: inv29.invoiceNo, match: "division", section: "Retail Asset Hub" });
+    expect(scoped[f.book.id]).toMatchObject({ discountValue: "20.00", invoiceNo: inv29.invoiceNo, match: "division" });
+
+    // No section given: the party's most recent invoice (same date, saved later), including an explicit 0%
+    const party = await previousDiscounts(f.business.id, { customerId: f.customer.id, productIds: ids });
+    expect(party[f.pen.id]).toMatchObject({ discountValue: "0.00", invoiceNo: ga.invoiceNo, match: "party", section: "GA" });
+
+    // A section with no history falls back to the party, and says so
+    const other = await previousDiscounts(f.business.id, { customerId: f.customer.id, productIds: ids, section: "HRM" });
+    expect(other[f.pen.id]).toMatchObject({ invoiceNo: ga.invoiceNo, match: "party" });
+    // Department given but never used: also a fallback
+    const dept = await previousDiscounts(f.business.id, { customerId: f.customer.id, productIds: ids, section: "Retail Asset Hub", department: "Loans" });
+    expect(dept[f.pen.id].match).toBe("party");
+
+    // The invoice being edited is not its own history
+    const editing = await previousDiscounts(f.business.id, { customerId: f.customer.id, productIds: [f.book.id], excludeInvoiceId: inv29.id });
+    expect(editing[f.book.id]).toBeUndefined();
+    expect(older.invoiceNo).not.toBe(inv29.invoiceNo);
+
+    // Fixed discounts keep their type and amount (₹ off the line); other customers are separate
+    const outstation = await previousDiscounts(f.business.id, { customerId: f.outstation.id, productIds: ids });
+    expect(outstation[f.pen.id]).toMatchObject({ discountValue: "50.00", discountType: "PERCENTAGE" });
+    await saveDocument(f.ctx, "SALE_INVOICE", { partyId: f.outstation.id, date: at(23), items: [line(f.pen, 2, 100, { discountValue: 15, discountType: "FIXED" })] });
+    expect((await previousDiscounts(f.business.id, { customerId: f.outstation.id, productIds: [f.pen.id] }))[f.pen.id]).toMatchObject({ discountValue: "15.00", discountType: "FIXED" });
+
+    // Reading history changes nothing: the product master and the old invoice are untouched
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: f.pen.id } })).defaultDiscount).toBeNull();
+    const lines29 = await prisma.saleInvoiceItem.findMany({ where: { invoiceId: inv29.id } });
+    expect(lines29.map((l) => money(l.discount)).sort()).toEqual(["20.00", "3.00"]);
   });
 });

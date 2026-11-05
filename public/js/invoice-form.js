@@ -111,6 +111,20 @@
       el.addEventListener("input", scheduleRecalc);
       el.addEventListener("change", scheduleRecalc);
     });
+    // Only the user types here (the code sets values directly), so any event is a manual edit,
+    // which a previous discount found later never replaces
+    [discountInput, discountTypeSelect].forEach((el) => {
+      el.addEventListener("input", () => markDiscountTouched(row));
+      el.addEventListener("change", () => markDiscountTouched(row));
+    });
+    row.querySelector(".disc-hint").addEventListener("click", (e) => {
+      const use = e.target.closest("[data-use-previous]");
+      if (!use || !row._history) return;
+      setRowDiscount(row, row._history.discountValue, row._history.discountType);
+      row.dataset.discSource = "history";
+      row.dataset.discTouched = "1";
+      renderDiscountHint(row);
+    });
 
     removeBtn.addEventListener("click", () => {
       row.remove();
@@ -205,6 +219,13 @@
       row.querySelector(".discount-input").value = Number(product.defaultDiscount).toFixed(2);
       row.querySelector(".discount-type-select").value = product.defaultDiscountType || "PERCENTAGE";
     }
+    // A newly chosen item starts from its default discount; the customer's previous one replaces it when found
+    row._defaultDiscount = { value: row.querySelector(".discount-input").value, type: row.querySelector(".discount-type-select").value };
+    row.dataset.discSource = "default";
+    row.dataset.discTouched = "";
+    row._history = null;
+    renderDiscountHint(row);
+    refreshRowHistory(row, true);
     row.dataset.availableStock = product.currentStock;
     const hint = row.querySelector(".stock-hint");
     if (hint) {
@@ -444,27 +465,298 @@
   window.addEventListener("resize", () => tbody.querySelectorAll(".autocomplete-menu").forEach((m) => (m.innerHTML = "")));
   customerSelect.addEventListener("change", scheduleRecalc);
 
-  // Section / Department suggestions for the chosen customer (used on earlier invoices)
+  // Section and Department suggestions for the chosen customer (saved on its earlier invoices)
+  const sectionInput = document.getElementById("sectionInput");
+  const departmentInput = document.getElementById("departmentInput");
+  const sectionList = document.getElementById("sectionList");
   const departmentList = document.getElementById("departmentList");
-  async function loadDepartments() {
-    if (!departmentList) return;
-    departmentList.innerHTML = "";
-    if (!customerSelect.value) return;
+  function fillList(list, values) {
+    if (!list) return;
+    list.innerHTML = "";
+    (values || []).forEach((v) => {
+      const option = document.createElement("option");
+      option.value = v;
+      list.appendChild(option);
+    });
+  }
+  async function loadDivisionSuggestions() {
+    if (!sectionList && !departmentList) return;
+    fillList(sectionList, []);
+    fillList(departmentList, []);
+    const partyId = customerSelect.value;
+    if (!partyId) return;
     try {
-      const res = await fetch(`/api/customers/${encodeURIComponent(customerSelect.value)}/departments`, { headers: { Accept: "application/json" } });
+      const res = await fetch(`/api/customers/${encodeURIComponent(partyId)}/departments`, { headers: { Accept: "application/json" } });
       if (!res.ok) return;
       const data = await res.json();
-      (data.departments || []).forEach((d) => {
-        const option = document.createElement("option");
-        option.value = d;
-        departmentList.appendChild(option);
-      });
+      if (customerSelect.value !== partyId) return; // answer for a party that is no longer selected
+      fillList(sectionList, data.sections);
+      fillList(departmentList, data.departments);
     } catch (err) {
-      console.error("Could not load departments", err);
+      console.error("Could not load sections and departments", err);
     }
   }
-  customerSelect.addEventListener("change", loadDepartments);
-  loadDepartments();
+  customerSelect.addEventListener("change", loadDivisionSuggestions);
+  loadDivisionSuggestions();
+
+  // Section and Department from the selected party's own saved fields (customer.section / .department,
+  // carried on each option as data-section / data-department). They stay editable for this invoice and
+  // are never written back to the party. Switching party replaces values that were filled from the
+  // previous party (clearing them when the new party has none); values the user typed are only
+  // replaced after asking. An opened invoice keeps its saved values: nothing is filled on load.
+  const partyDivision = (opt) => ({ section: (opt && opt.dataset.section) || "", department: (opt && opt.dataset.department) || "" });
+  const divisionFields = [["section", sectionInput, "Section"], ["department", departmentInput, "Department"]].filter((f) => f[1]);
+  // What was last filled from a party; a field whose value differs was typed by the user
+  let filledFromParty = partyDivision(customerSelect.options[customerSelect.selectedIndex]);
+  let partySeq = 0;
+  async function onPartyChange() {
+    const seq = ++partySeq;
+    const next = customerSelect.value ? partyDivision(customerSelect.options[customerSelect.selectedIndex]) : { section: "", department: "" };
+    const usable = divisionFields.filter((f) => !f[1].disabled); // an unclassified older value is left for the user to classify
+    const typed = usable.filter(([key, el]) => {
+      const v = el.value.trim();
+      return v && v !== filledFromParty[key] && v !== next[key];
+    });
+    let replaceTyped = true;
+    if (typed.length && window.AppDialog) {
+      const opt = customerSelect.options[customerSelect.selectedIndex];
+      const party = opt && opt.value ? opt.textContent.split(" · ")[0].trim() : "no party";
+      const result = await window.AppDialog.confirm({
+        title: "Replace Section and Department?",
+        message:
+          `You entered ${typed.map(([, el, label]) => `${label} “${el.value.trim()}”`).join(" and ")}. ` +
+          `${party} has ${usable.map(([key, , label]) => `${label} ${next[key] ? `“${next[key]}”` : "blank"}`).join(", ")}. Use the party's values?`,
+        icon: "info",
+        confirmLabel: "Use party's values",
+        cancelLabel: "Keep my values",
+      });
+      if (seq !== partySeq) return; // another party was picked while the dialog was open
+      replaceTyped = result.confirmed;
+    }
+    usable.forEach(([key, el]) => {
+      if (!replaceTyped && typed.some((f) => f[1] === el)) return;
+      el.value = next[key];
+    });
+    filledFromParty = next;
+    onHistoryContextChange();
+  }
+  customerSelect.addEventListener("change", onPartyChange);
+
+  // An older value saved under the combined "Section / Department" label: the user says which it is.
+  // The text moves into that field unchanged; until then it is sent back as it was.
+  const legacyBox = document.getElementById("legacyDivision");
+  if (legacyBox) {
+    const text = legacyBox.dataset.text;
+    const body = legacyBox.querySelector("[data-legacy-body]");
+    legacyBox.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-classify]");
+      if (!btn) return;
+      const target = btn.dataset.classify === "section" ? sectionInput : departmentInput;
+      sectionInput.disabled = false;
+      departmentInput.disabled = false;
+      if (!target.value.trim()) target.value = text;
+      legacyBox.querySelector("[data-legacy-flag]").value = "0";
+      legacyBox.querySelector("[data-legacy-value]").disabled = true;
+      legacyBox.classList.add("done");
+      body.innerHTML = `<div>Saved as <strong>${btn.dataset.classify === "section" ? "Section" : "Department"}</strong> when you save this invoice. The original text “${escapeHtml(text)}” is kept in its history.</div>`;
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+      target.focus();
+    });
+  }
+
+  // ---------- Previous discounts (sale invoices) ----------
+  // When an item is added for a customer, the discount last given to that customer for the same
+  // item (same section / department first) is filled in, from saved invoices only. A discount the
+  // user typed is never replaced without asking; changing the party or section / department offers
+  // to apply the matching previous discounts.
+  const discountHistoryOn = form.dataset.discountHistory === "1";
+  const editingInvoiceId = form.dataset.invoiceId || "";
+  const historyCache = new Map();
+
+  function cleanText(el) {
+    return el && !el.disabled ? el.value.trim().replace(/\s+/g, " ") : "";
+  }
+  function historyContext() {
+    return { customerId: customerSelect.value, section: cleanText(sectionInput), department: cleanText(departmentInput) };
+  }
+  function contextKey(ctx) {
+    return [ctx.customerId, ctx.section.toLowerCase(), ctx.department.toLowerCase()].join("|");
+  }
+  async function historyFor(ctx, productIds) {
+    if (!ctx.customerId) return new Map();
+    const key = contextKey(ctx);
+    if (!historyCache.has(key)) historyCache.set(key, new Map());
+    const cache = historyCache.get(key);
+    const missing = Array.from(new Set(productIds)).filter((id) => !cache.has(id));
+    if (missing.length) {
+      const params = new URLSearchParams({ customerId: ctx.customerId, productIds: missing.join(",") });
+      if (ctx.section) params.set("section", ctx.section);
+      if (ctx.department) params.set("department", ctx.department);
+      if (editingInvoiceId) params.set("excludeId", editingInvoiceId);
+      const res = await fetch(`/api/invoices/previous-discounts?${params}`, { headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error(`Previous discounts: HTTP ${res.status}`);
+      const data = await res.json();
+      missing.forEach((id) => cache.set(id, (data.discounts && data.discounts[id]) || null));
+    }
+    return cache;
+  }
+
+  function productIdOf(row) {
+    return row.querySelector(".product-id-input").value;
+  }
+  function setRowDiscount(row, value, type) {
+    row.querySelector(".discount-input").value = Number(value).toFixed(2);
+    row.querySelector(".discount-type-select").value = type;
+    scheduleRecalc();
+  }
+  function markDiscountTouched(row) {
+    if (!discountHistoryOn) return;
+    row.dataset.discTouched = "1";
+    renderDiscountHint(row);
+  }
+  function discountLabel(value, type) {
+    const n = Number(value);
+    const shown = n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    // FIXED is an amount off the whole line, as saved; it is shown and reused that way
+    return type === "PERCENTAGE" ? `${shown}%` : `₹${shown} off the line`;
+  }
+  function divisionLabel(h) {
+    const parts = [];
+    if (h.section) parts.push(`Section ${h.section}`);
+    if (h.department) parts.push(`Department ${h.department}`);
+    if (h.unclassified) parts.push(h.unclassified);
+    return parts.join(", ");
+  }
+  function sameDiscount(row, h) {
+    return Number(row.querySelector(".discount-input").value || 0) === Number(h.discountValue) && row.querySelector(".discount-type-select").value === h.discountType;
+  }
+  function renderDiscountHint(row) {
+    const hint = row.querySelector(".disc-hint");
+    if (!hint) return;
+    const h = discountHistoryOn ? row._history : null;
+    if (!h) {
+      hint.innerHTML = "";
+      hint.removeAttribute("title");
+      return;
+    }
+    const ctx = historyContext();
+    const scoped = ctx.section || ctx.department;
+    const where = divisionLabel(h);
+    const what = ctx.section && ctx.department ? "section & department" : ctx.section ? "section" : "department";
+    // Where the discount came from: the same section / department, or the party's other invoices
+    const source =
+      h.match === "division"
+        ? `Same ${what}`
+        : scoped
+          ? `No history for this ${what}; from this party (${where || "no section / department"})`
+          : where ? `From ${where}` : "";
+    const main = `Previous discount: ${discountLabel(h.discountValue, h.discountType)} · ${h.invoiceNo} · ${h.invoiceDateLabel}`;
+    const differs = !sameDiscount(row, h);
+    hint.classList.toggle("fallback", h.match === "party" && !!scoped);
+    hint.title = [main, source].filter(Boolean).join("\n");
+    hint.innerHTML =
+      `<span class="disc-hint-main">${escapeHtml(main)}</span>` +
+      (source ? `<span class="disc-hint-src">${escapeHtml(source)}</span>` : "") +
+      (differs ? `<button type="button" class="disc-hint-use" data-use-previous>Use ${escapeHtml(discountLabel(h.discountValue, h.discountType))}</button>` : "");
+  }
+
+  /** Looks up this row's item; apply=true fills the previous discount unless the user already changed it. */
+  async function refreshRowHistory(row, apply) {
+    if (!discountHistoryOn) return;
+    const pid = productIdOf(row);
+    if (!pid) return;
+    const ctx = historyContext();
+    const key = contextKey(ctx);
+    const token = (row._historyToken = (row._historyToken || 0) + 1);
+    let cache;
+    try {
+      cache = await historyFor(ctx, [pid]);
+    } catch (err) {
+      console.error(err);
+      return;
+    }
+    // Ignore answers that arrive after the item, the party or the section / department changed
+    if (token !== row._historyToken || productIdOf(row) !== pid || contextKey(historyContext()) !== key || !row.isConnected) return;
+    row._history = cache.get(pid) || null;
+    if (apply && row._history && row.dataset.discTouched !== "1") {
+      setRowDiscount(row, row._history.discountValue, row._history.discountType);
+      row.dataset.discSource = "history";
+    }
+    renderDiscountHint(row);
+  }
+
+  let contextSeq = 0;
+  let lastContextKey = contextKey(historyContext());
+  async function onHistoryContextChange() {
+    if (!discountHistoryOn) return;
+    const ctx = historyContext();
+    const key = contextKey(ctx);
+    if (key === lastContextKey) return;
+    lastContextKey = key;
+    const seq = ++contextSeq;
+    const rows = Array.from(tbody.querySelectorAll("tr")).filter((r) => productIdOf(r));
+    rows.forEach((r) => (r._historyToken = (r._historyToken || 0) + 1)); // drop lookups for the old party
+    if (!rows.length) return;
+    let cache;
+    try {
+      cache = await historyFor(ctx, rows.map(productIdOf));
+    } catch (err) {
+      console.error(err);
+      return;
+    }
+    if (seq !== contextSeq) return;
+
+    const changes = [];
+    rows.forEach((row) => {
+      const h = cache.get(productIdOf(row)) || null;
+      row._history = h;
+      if (h) {
+        if (!sameDiscount(row, h)) changes.push({ row, value: h.discountValue, type: h.discountType, source: "history" });
+        else row.dataset.discSource = "history";
+      } else if (ctx.customerId && row.dataset.discSource === "history" && row.dataset.discTouched !== "1" && row._defaultDiscount) {
+        // Filled from the previous party's history, which no longer applies: offer the item's default
+        const d = row._defaultDiscount;
+        if (Number(row.querySelector(".discount-input").value || 0) !== Number(d.value) || row.querySelector(".discount-type-select").value !== d.type) {
+          changes.push({ row, value: d.value, type: d.type, source: "default" });
+        }
+      }
+    });
+    rows.forEach(renderDiscountHint);
+    if (!changes.length || !window.AppDialog) return;
+
+    // The party's name without the section and phone shown in the list
+    const name = (opt) => (opt ? opt.textContent.split(" (")[0].split(" · ")[0].trim() : "");
+    const party = name(customerSelect.options[customerSelect.selectedIndex]);
+    const fromHistory = changes.filter((c) => c.source === "history");
+    const toDefault = changes.length - fromHistory.length;
+    const itemName = (c) => c.row.querySelector(".item-name-input").value.trim();
+    const list = fromHistory.slice(0, 4).map((c) => `${itemName(c)}: ${discountLabel(c.value, c.type)}`).join("; ");
+    const message =
+      (fromHistory.length
+        ? `${party}${ctx.section ? ` · Section ${ctx.section}` : ""}${ctx.department ? ` · Department ${ctx.department}` : ""} has previous discounts for ${fromHistory.length} item${fromHistory.length === 1 ? "" : "s"} on this invoice: ${list}${fromHistory.length > 4 ? "; …" : ""}. `
+        : "") +
+      (toDefault ? `${toDefault} item${toDefault === 1 ? " has" : "s have"} no previous discount here and would go back to the item's default. ` : "") +
+      "Apply these and replace the discounts now on those lines?";
+    const result = await window.AppDialog.confirm({
+      title: "Apply previous discounts?",
+      message,
+      icon: "info",
+      confirmLabel: "Apply discounts",
+      cancelLabel: "Keep current discounts",
+    });
+    if (seq !== contextSeq) return; // the party changed again while the dialog was open
+    changes.forEach((c) => {
+      if (result.confirmed) {
+        setRowDiscount(c.row, c.value, c.type);
+        c.row.dataset.discSource = c.source;
+        c.row.dataset.discTouched = "";
+      } else {
+        c.row.dataset.discTouched = "1"; // the user chose to keep what is there
+      }
+      renderDiscountHint(c.row);
+    });
+  }
+  [sectionInput, departmentInput].forEach((el) => el && el.addEventListener("change", onHistoryContextChange));
   invoiceDiscountValue.addEventListener("input", scheduleRecalc);
   invoiceDiscountType.addEventListener("change", scheduleRecalc);
   if (manualRoundOffValue) manualRoundOffValue.addEventListener("input", scheduleRecalc);
@@ -496,6 +788,11 @@
       row.querySelector(".discount-type-select").value = item.discountType;
       row.querySelector(".gst-rate-input").value = item.taxRate;
       row.querySelector(".gst-rate-cell-label").textContent = Number(item.taxRate) === 0 ? 'Exempt' : `${item.taxRate}%`;
+      // Saved or copied discounts are the user's; on a new document previous discounts are only shown
+      // beside them (on an invoice being edited, "previous" could be a later invoice, so nothing is shown)
+      row.dataset.discTouched = "1";
+      row.dataset.discSource = "saved";
+      if (!editingInvoiceId) refreshRowHistory(row, false);
     });
   } else {
     addRow();

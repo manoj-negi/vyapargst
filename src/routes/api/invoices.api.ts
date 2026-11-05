@@ -2,6 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireBusiness } from "../../middleware/auth";
 import { calculateInvoiceTotals, calculateLineItem, isIntraState } from "../../services/gst/gstEngine";
+import { previousDiscounts } from "../../services/documents/discountHistory";
+import { viewHelpers } from "../../lib/viewHelpers";
 
 export const invoicesApiRouter = Router();
 
@@ -100,4 +102,34 @@ invoicesApiRouter.post("/api/invoices/calculate", (req, res) => {
       })),
     },
   });
+});
+
+const previousDiscountSchema = z.object({
+  customerId: z.string().trim().min(1),
+  productIds: z.string().trim().min(1),
+  section: z.string().trim().max(80).optional(),
+  department: z.string().trim().max(80).optional(),
+  excludeId: z.string().trim().optional(),
+});
+
+/**
+ * Discounts last given to a customer for the given items (comma-separated productIds), from saved
+ * sale invoices, for prefilling a new invoice. Read-only.
+ */
+invoicesApiRouter.get("/api/invoices/previous-discounts", async (req, res) => {
+  const business = res.locals.business;
+  const parsed = previousDiscountSchema.safeParse(req.query);
+  if (!parsed.success) return res.status(422).json({ error: "customerId and productIds are required" });
+  const q = parsed.data;
+  const found = await previousDiscounts(business.id, {
+    customerId: q.customerId,
+    productIds: q.productIds.split(","),
+    section: q.section,
+    department: q.department,
+    excludeInvoiceId: q.excludeId || null,
+  });
+  const discounts = Object.fromEntries(
+    Object.entries(found).map(([pid, d]) => [pid, { ...d, invoiceDate: d.invoiceDate.toISOString(), invoiceDateLabel: viewHelpers.fdate(d.invoiceDate) }])
+  );
+  res.json({ discounts });
 });

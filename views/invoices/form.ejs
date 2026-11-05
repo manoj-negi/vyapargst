@@ -16,7 +16,7 @@
   }) %>
   <%- include('../partials/form-errors', { errors: errors }) %>
 
-  <form method="POST" action="<%= invoice ? config.basePath + '/' + invoice.id + '/edit' : config.basePath %>" id="invoiceForm" data-business-state="<%= business.state %>" data-side="<%= config.side %>" data-dirty-guard>
+  <form method="POST" action="<%= invoice ? config.basePath + '/' + invoice.id + '/edit' : config.basePath %>" id="invoiceForm" data-business-state="<%= business.state %>" data-side="<%= config.side %>" data-dirty-guard<%- config.docType === 'SALE_INVOICE' ? ' data-discount-history="1"' : '' %><%- invoice ? ' data-invoice-id="' + invoice.id + '"' : '' %>>
     <input type="hidden" name="clientToken" value="<%= clientToken %>">
     <% if (src.convertedFromId) { %><input type="hidden" name="convertedFromId" value="<%= src.convertedFromId %>"><% } %>
     <% if (src.originalDocId) { %><input type="hidden" name="originalDocId" value="<%= src.originalDocId %>"><% } %>
@@ -38,7 +38,7 @@
           <select name="customerId" id="customerSelect" class="form-select<%= invalid(fe, 'customerId') %>" required>
             <option value="">Select <%= config.partyLabel %></option>
             <% customers.forEach(function(c) { %>
-              <option value="<%= c.id %>" data-state="<%= c.state %>" <%= src.customerId === c.id ? 'selected' : '' %>><%= c.name %><%= c.section ? ' (' + c.section + ')' : '' %><%= c.phone ? ' · ' + c.phone : '' %></option>
+              <option value="<%= c.id %>" data-state="<%= c.state %>" data-section="<%= c.section || '' %>" data-department="<%= c.department || '' %>" <%= src.customerId === c.id ? 'selected' : '' %>><%= c.name %><%= c.section ? ' (' + c.section + ')' : '' %><%= c.phone ? ' · ' + c.phone : '' %></option>
             <% }) %>
           </select>
           <button type="button" class="btn btn-outline-primary text-nowrap" data-bs-toggle="modal" data-bs-target="#newCustomerModal" title="Add a <%= config.partyLabel.toLowerCase() %> without leaving this page">
@@ -47,13 +47,37 @@
         </div>
         <%- fieldError(fe, 'customerId') %>
         </div>
-        <% if (!isPurchase) { %>
+        <% if (!isPurchase) {
+          // An older value saved under the combined "Section / Department" label stays unclassified until the user says which it is
+          var legacyText = (src.legacySectionDepartment === true || src.legacySectionDepartment === '1') && src.department ? src.department : '';
+        %>
         <div class="party-dept">
-          <label class="form-label" for="departmentInput">Section / Department</label>
-          <input type="text" name="department" id="departmentInput" class="form-control<%= invalid(fe, 'department') %>" list="departmentList" maxlength="80" autocomplete="off" placeholder="Optional" value="<%= src.department || '' %>">
+          <label class="form-label" for="sectionInput">Section</label>
+          <input type="text" name="section" id="sectionInput" class="form-control<%= invalid(fe, 'section') %>" list="sectionList" maxlength="80" autocomplete="off" placeholder="Optional" value="<%= src.section || '' %>" <%= legacyText ? 'disabled' : '' %>>
+          <datalist id="sectionList"></datalist>
+          <%- fieldError(fe, 'section') %>
+        </div>
+        <div class="party-dept">
+          <label class="form-label" for="departmentInput">Department</label>
+          <input type="text" name="department" id="departmentInput" class="form-control<%= invalid(fe, 'department') %>" list="departmentList" maxlength="80" autocomplete="off" placeholder="Optional" value="<%= legacyText ? '' : (src.department || '') %>" <%= legacyText ? 'disabled' : '' %>>
           <datalist id="departmentList"></datalist>
           <%- fieldError(fe, 'department') %>
         </div>
+        <% if (legacyText) { %>
+        <div class="party-legacy" id="legacyDivision" data-text="<%= legacyText %>">
+          <input type="hidden" name="legacySectionDepartment" value="1" data-legacy-flag>
+          <input type="hidden" name="department" value="<%= legacyText %>" data-legacy-value>
+          <i class="icon-circle-alert" aria-hidden="true"></i>
+          <div class="party-legacy-body" data-legacy-body>
+            <div>“<strong><%= legacyText %></strong>” was saved under the old combined label <em>Section / Department</em>. Which is it?</div>
+            <div class="party-legacy-actions">
+              <button type="button" class="btn btn-sm btn-outline-primary" data-classify="section">It's a section</button>
+              <button type="button" class="btn btn-sm btn-outline-primary" data-classify="department">It's a department</button>
+              <span class="small text-muted">Until you choose, it is kept exactly as typed and printed without a label.</span>
+            </div>
+          </div>
+        </div>
+        <% } %>
         <% } %>
         </div>
         <div class="mt-2 d-flex align-items-center gap-2 flex-wrap">
@@ -250,6 +274,7 @@
           <option value="FIXED">₹</option>
         </select>
       </div>
+      <div class="disc-hint" aria-live="polite"></div>
     </td>
     <td class="taxable-cell">₹0.00</td>
     <td class="gst-rate-cell-label">0%</td>
@@ -390,6 +415,8 @@
         var optionText = c.name + sectionText + (c.phone ? ' · ' + c.phone : '');
         var option = new Option(optionText, c.id, true, true);
         option.dataset.state = c.state;
+        option.dataset.section = c.section || '';
+        option.dataset.department = c.department || '';
         select.add(option);
         // Let the invoice form recalculate place of supply / CGST-SGST vs IGST for the new customer.
         select.dispatchEvent(new Event('change', { bubbles: true }));

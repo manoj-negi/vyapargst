@@ -1,4 +1,5 @@
 import type { ZodError } from "zod";
+import { divisionLines, divisionOf, divisionText } from "./division";
 
 const inrFormatter = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -61,6 +62,10 @@ export const viewHelpers = {
   paymentStatusLabel(status: string): string {
     return status === "PAID" ? "Paid" : status === "PARTIALLY_PAID" ? "Partly paid" : "Unpaid";
   },
+  /** Section / department of a sale document: { section, department, unclassified } */
+  divisionOf,
+  divisionLines,
+  divisionText,
   modeLabel(mode: string): string {
     return ({ CASH: "Cash", UPI: "UPI", BANK_TRANSFER: "Bank", CARD: "Card", CREDIT: "Credit", OTHER: "Other" } as Record<string, string>)[mode] ?? mode;
   },

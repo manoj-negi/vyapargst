@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { Business, BusinessSettings, Customer, DocType, PaymentType, SaleInvoice } from "@prisma/client";
+import { cleanDivisionValue, sameDivisionValue } from "../../lib/division";
 import { prisma } from "../../lib/prisma";
 import { Decimal, toDecimal } from "../../lib/decimal";
 import { AppError } from "../../middleware/errorHandler";
@@ -47,8 +48,15 @@ export interface DocumentInput {
   chargesTaxRate?: number | string;
   partyInvoiceNo?: string | null;
   partyInvoiceDate?: Date | null;
-  /** Customer's section / department this document is for (sale side only) */
+  /** Customer's section and department this document is for (sale side only) */
+  section?: string | null;
   department?: string | null;
+  /**
+   * department is an older combined "Section / Department" value that is still unclassified.
+   * true keeps it so, false saves section and department as given; when left out, an existing
+   * unclassified value stays unclassified as long as it was sent back unchanged.
+   */
+  legacySectionDepartment?: boolean;
   notes?: string | null;
   /** Estimate being converted (sale invoices only) */
   convertedFromId?: string | null;
@@ -118,6 +126,20 @@ export function partySnapshot(party: Customer): Prisma.InputJsonValue {
     department: party.department,
     section: party.section,
   };
+}
+
+/** Section / department to save; an unclassified older value is kept unless the user classified it. */
+function resolveDivision(input: DocumentInput, existing: SaleInvoice | null) {
+  const section = cleanDivisionValue(input.section);
+  const department = cleanDivisionValue(input.department);
+  const keepLegacy =
+    input.legacySectionDepartment ??
+    (!!existing?.legacySectionDepartment && !section && sameDivisionValue(department ?? existing.department, existing.department));
+  if (keepLegacy) {
+    const text = department ?? (existing?.legacySectionDepartment ? existing.department : null);
+    return { section, department: text, legacySectionDepartment: !!text };
+  }
+  return { section, department, legacySectionDepartment: false };
 }
 
 function money(value: Decimal.Value): string {
@@ -396,7 +418,7 @@ export async function saveDocument(
           total: money(totals.total),
           partyInvoiceNo: config.side === "PURCHASE" ? input.partyInvoiceNo?.trim() || null : null,
           partyInvoiceDate: config.side === "PURCHASE" ? input.partyInvoiceDate ?? null : null,
-          department: config.side === "SALE" ? input.department?.trim().replace(/\s+/g, " ").slice(0, 80) || null : null,
+          ...(config.side === "SALE" ? resolveDivision(input, existing) : { section: null, department: null, legacySectionDepartment: false }),
           notes: input.notes?.trim() || null,
           partySnapshot: partySnapshot(party),
           originalDocId: original?.id ?? null,
@@ -470,7 +492,16 @@ export async function saveDocument(
                 invoiceNo: doc.invoiceNo,
                 previousTotal: existing.total.toString(),
                 newTotal: doc.total.toString(),
-                ...(existing.department !== doc.department ? { previousDepartment: existing.department, newDepartment: doc.department } : {}),
+                ...(existing.department !== doc.department || existing.section !== doc.section || existing.legacySectionDepartment !== doc.legacySectionDepartment
+                  ? {
+                      previousSection: existing.section,
+                      previousDepartment: existing.department,
+                      previousUnclassified: existing.legacySectionDepartment,
+                      newSection: doc.section,
+                      newDepartment: doc.department,
+                      newUnclassified: doc.legacySectionDepartment,
+                    }
+                  : {}),
               }
             : { invoiceNo: doc.invoiceNo, total: doc.total.toString() },
         });

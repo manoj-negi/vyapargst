@@ -857,8 +857,13 @@ a.status-badge:hover { filter: brightness(0.97); }
 .sale-hero-dates { display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
 .sale-hero-dates > div { width: 162px; }
 .party-row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
-.party-main { flex: 1 1 320px; min-width: 0; }
-.party-dept { flex: 0 1 230px; min-width: 180px; }
+.party-main { flex: 1 1 100%; min-width: 0; }
+/* Section and Department sit side by side under the party */
+.party-dept { flex: 1 1 200px; max-width: 300px; min-width: 0; }
+.party-legacy { flex: 1 1 100%; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; font-size: 0.8125rem; color: var(--amber-700); background: var(--amber-50); border: 1px solid #f6d79b; border-radius: var(--r); }
+.party-legacy > i { margin-top: 2px; font-size: 16px; }
+.party-legacy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.party-legacy.done { color: var(--teal-700); background: var(--teal-50); border-color: #a7e6dc; }
 
 .sale-panel { margin-bottom: 18px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--hl), var(--sh-2); }
 .sale-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
@@ -877,7 +882,7 @@ a.status-badge:hover { filter: brightness(0.97); }
 .sale-items-table .c-qty { width: 80px; }
 .sale-items-table .c-unit { width: 62px; }
 .sale-items-table .c-price { width: 112px; }
-.sale-items-table .c-disc { width: 130px; }
+.sale-items-table .c-disc { width: 150px; }
 .sale-items-table .c-gst { width: 64px; }
 .sale-items-table .c-amt { width: 100px; text-align: right; }
 .sale-items-table .c-del { width: 40px; }
@@ -893,6 +898,13 @@ a.status-badge:hover { filter: brightness(0.97); }
 .sale-items-table .stock-hint { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.6875rem; color: var(--text-muted); }
 .sale-items-table .stock-hint.low { color: var(--amber-700); font-weight: 600; }
 .sale-disc-group { flex-wrap: nowrap; box-shadow: none; }
+/* Previous discount for this party and item, under the discount field */
+.disc-hint:empty { display: none; }
+.disc-hint { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin-top: 4px; font-size: 0.6875rem; line-height: 1.3; color: var(--indigo-700); }
+.disc-hint-src { color: var(--text-muted); }
+.disc-hint.fallback .disc-hint-src { color: var(--amber-700); }
+.disc-hint-use { margin-top: 2px; padding: 1px 7px; font-size: 0.6875rem; font-weight: 600; color: var(--indigo-700); background: var(--indigo-50); border: 1px solid var(--indigo-200); border-radius: 999px; }
+.disc-hint-use:hover, .disc-hint-use:focus-visible { background: var(--indigo-100); border-color: var(--indigo-400); }
 .sale-disc-group .form-control { min-width: 0; }
 .sale-disc-group .form-select { flex: 0 0 52px; padding-left: 7px; padding-right: 20px; background-position: right 5px center; }
 .sale-remove-row { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 8px; background: transparent; color: var(--n-400); font-size: 15px; transition: background var(--t), color var(--t); }
@@ -1055,7 +1067,7 @@ a.status-badge:hover { filter: brightness(0.97); }
   .sale-payment-grid { grid-template-columns: 1fr; }
   .sale-payment-grid > :last-child { grid-column: auto; }
   .sale-btn-save kbd, .sale-actionbar .balance-chip { display: none; }
-  .party-dept { flex-basis: 100%; }
+  .party-dept { flex-basis: 100%; max-width: none; }
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .kpi { padding: 12px 13px; }
   .kpi-value { font-size: 1.1rem; }

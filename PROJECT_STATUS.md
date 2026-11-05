@@ -460,3 +460,90 @@ This was a visual change only. Records, routes, APIs, validations, calculations,
 ### Notes
 - The fonts come from Google Fonts; offline, system fonts are used.
 - The chart covers six calendar months, including any months with no sales.
+
+## 13. Previous discounts per party and item; separate Section and Department (branch `ui-updates`, 2026-11-04)
+
+### Previous discounts
+- **What it does:** on a new sale invoice, picking an item for a customer fills in the discount that customer last got for the same item. A small line under the discount says where it came from, for example "Previous discount: 3% · INV-0029 · 17 Oct 2026 · Same section". The discount stays fully editable.
+- **Where it comes from** (`src/services/documents/discountHistory.ts`, `GET /api/invoices/previous-discounts`):
+  - only saved, active sale invoices count (no estimates, credit notes or cancelled invoices), matched by customer id and product id, never by name;
+  - with a Section and/or Department entered, an invoice for the same one wins; if there is none, the customer's latest invoice for the item is used and the line says so ("No history for this section; from this party (Section …)");
+  - "latest" means latest invoice date, then latest saved, then highest number; within one invoice the first line for the item;
+  - when editing an invoice, that invoice is left out.
+- **Discount types:** percentages and ₹ amounts keep their type and value. A ₹ discount is the amount off the whole line, which is the only fixed-discount meaning the app has, and it is shown that way ("₹15 off the line"). Percentages are applied to the new quantity and price by the usual calculation.
+- **Rules kept:**
+  - an earlier 0% counts as a real value;
+  - with no history, the item's own default discount stays, as before;
+  - a discount you type is never replaced: not by recalculations, quantity changes or a lookup that answers late. The helper offers "Use 3%" instead;
+  - changing the party, Section or Department after adding items asks first ("Apply previous discounts?" / "Keep current discounts") and lists what would change. Nothing is asked when nothing would change;
+  - saved and copied lines (edit, duplicate, convert, return) are never auto-changed. On an invoice being edited the helper is not shown, because the "previous" invoice could be a later one;
+  - history is read only from saved invoices, so saving makes the final discounts available and unsaved forms change nothing. Item master discounts, other customers and past invoices are not touched; tax, rounding, stock and payment calculations are unchanged.
+
+### Section and Department
+- **Migration `20261104180000_section_and_department`** (additive):
+  - adds `SaleInvoice.section` (nullable) and `SaleInvoice.legacySectionDepartment` (boolean, default false), plus indexes on (business, customer, section) and on `SaleInvoiceItem.productId`;
+  - it changes no existing text. Rows that already had a value in `department` are flagged `legacySectionDepartment = true`, because that value was entered under the combined label and could be either.
+- **Backups:**
+  - `~/vyapargst-backups/2026-11-04_230719_before-section-department-split` (before the migration);
+  - `~/vyapargst-backups/2026-11-04_231507_before-classify-sections` (taken automatically by the classification script).
+- **Classifying existing values** (`npm run classify:sections`, preview by default; `--apply` backs up first, then saves in one transaction with an audit row each):
+  - a value is classified only when the records show where it came from: the party snapshot saved with the document, or the earlier backfill's audit row (source "customer record") with the value unchanged since and the customer record also unchanged since;
+  - the text is never changed; it only moves to the matching field.
+  - **Real database result:** all 34 invoices were backfilled on 2026-11-03 from the customer record's **Section** field (Department was empty on those records, and they have not changed since), so all 34 are now Section (GA 16, Retail Asset Hub 12, HRM 5, Insurance Section 1) and none are left unclassified.
+  - Totals (₹99,015.00), balances, 64 invoice lines and stock (1,357) are unchanged. Audit action: `CLASSIFY_SECTION_DEPARTMENT`; undo steps are in the script header.
+- **Invoice form:** two optional fields, Section and Department, each with suggestions from that customer's earlier invoices and its customer record (no customers are created or changed).
+  - If an invoice still has an unclassified older value, the form shows it with "It's a section" / "It's a department". Until you choose, it is kept and saved exactly as before; choosing moves the same text into that field, and the original stays in the audit log.
+- **Detail, print and PDF:**
+  - "Section: …" and/or "Department: …", each only when filled;
+  - with neither, the invoice header closes up to two columns with no empty space;
+  - an unclassified older value prints as typed, without a label;
+  - the combined "SECTION / DEPARTMENT" label is gone, and so is the old fallback to the customer record's values (every existing invoice has its own value).
+- **List, filters, exports:**
+  - separate Section and Department columns, each shown only when the listed documents use it, so the real data shows only Section;
+  - separate Section and Department filters, each with a "No …" option;
+  - search covers both;
+  - unclassified values are marked "Unclassified";
+  - the Sales Register (screen, CSV, PDF) has Section and Department columns, plus an "Unclassified" column only when such values exist;
+  - the dashboard and the detail subtitle use the labelled form.
+- **Older backfill script** (`backfill:departments`) now fills only documents with neither field, and marks what it fills as unclassified.
+
+### Checks
+- Type check and build pass. Unit tests 21/21 (new: display rules). Integration tests 20/20, including new ones for:
+  - separate storage, labels and register columns, with the customer untouched;
+  - unclassified values kept until classified, with the audit trail;
+  - previous discounts: section first, party fallback, tie-break, 0%, fixed ₹, other customers, estimates, returns and cancelled excluded, the edited invoice excluded, nothing written.
+- **INV-0029 on the real database** (read-only): A4 Ream Satia 3%, Tissue Box 2ply 20% (and 0% for the two other tissue lines), with or without the section. INV-0029 itself was unchanged (checksum before and after).
+- **Browser, previous discounts** (test copy, 30 checks):
+  - the INV-0029 prefill and helper text;
+  - the 20-quantity recalculation (₹4,603.39);
+  - a manual 15% kept through recalculations;
+  - a late lookup not overwriting a typed 7%;
+  - the section-change prompt, both Keep and Apply;
+  - a party change prompt only when something differs;
+  - save and reopen keeping the saved values;
+  - a new invoice picking up the just-saved 12.5%;
+  - an unsaved 44% not changing history;
+  - a customer with no history keeping the default.
+- **Browser, Section and Department:**
+  - Section-only, Department-only, both and neither, each checked on screen, in print media and in the downloaded PDF's text (header columns 3/3/3/2);
+  - edit form round trip, list columns and filters, CSV headers;
+  - the unclassified flow: marked in the list, printed without a label, kept when saved, then classified as Department and printed "Department: …".
+- **Earlier suites re-run:** invoice entry 15/15 (the sort check now finds the Amount column by its header), dialogs and unsaved changes 34/34. Page smoke tests return 200, and there is no horizontal overflow on the form or list at 390, 820, 1366 or 1920px.
+
+### Fix: Section and Department filled from the selected party (2026-11-05)
+- **Cause:** choosing a party on the invoice form only loaded *suggestions* for the two fields (the datalists); it never put the party's saved Section / Department into them. This was already true of the single combined field and stayed so after the split. The data was fine: for example, "Canara Bank-circle office" (`a311068a…`) has `section = "HR"`, `department = NULL`, and "(HR)" in the party list comes from that saved field.
+- **Fix** (`views/invoices/form.ejs`, `public/js/invoice-form.js`, `POST /api/customers` response):
+  - each party option carries its saved `section` / `department`, and selecting a party fills both fields from them (blank when not saved); the fields stay editable;
+  - switching party replaces values filled from the previous party and clears fields the new party has no value for;
+  - a value you typed is replaced only after "Replace Section and Department?" ("Use party's values" / "Keep my values");
+  - nothing is filled when an existing invoice opens, so its saved values stay;
+  - an invoice never writes back to the party;
+  - values come from the selected option, not a request, so a slow answer can't fill an old party's values; suggestion answers for a party no longer selected are ignored;
+  - the previous-discount check now runs once, after the fields are filled for the new party.
+- **Checked** on the test copy (with the HR party copied in), 15/15:
+  - HR party gives Section HR and Department blank; a party with both fills both; a party with neither clears both;
+  - a typed value prompts, and both Keep and Use work;
+  - rapid switching ends with the last party's values;
+  - save, reopen and print show "Section: HR" plus a Department line only when filled (PDF too);
+  - opening an invoice keeps its saved values, and the party record is unchanged.
+- **Re-run:** discount checks (the party change now prompts once, with the Section already filled), Section/Department display checks, invoice entry 15/15, build, unit 21/21, integration 20/20.

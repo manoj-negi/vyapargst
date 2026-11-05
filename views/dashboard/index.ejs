@@ -116,7 +116,7 @@
               <% recentInvoices.forEach(function(inv) { %>
                 <tr>
                   <td><a href="/invoices/<%= inv.id %>" class="cell-main"><%= inv.invoiceNo %></a></td>
-                  <td><div class="cell-truncate" title="<%= inv.customer.name %>"><%= inv.customer.name %></div><% if (inv.department) { %><div class="cell-sub"><%= inv.department %></div><% } %></td>
+                  <td><div class="cell-truncate" title="<%= inv.customer.name %>"><%= inv.customer.name %></div><% if (divisionText(inv)) { %><div class="cell-sub"><%= divisionText(inv) %></div><% } %></td>
                   <td class="nowrap"><%= fdate(inv.invoiceDate) %></td>
                   <td class="num"><%= inr(inv.total) %></td>
                   <td><span class="status-badge <%= paymentStatusClass(inv.paymentStatus) %>"><%= paymentStatusLabel(inv.paymentStatus) %></span></td>

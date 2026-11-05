@@ -1,3 +1,4 @@
+import { divisionLines } from "../../lib/division";
 import type { DocType, SaleInvoice, SaleInvoiceItem } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { Decimal, toDecimal, round2 } from "../../lib/decimal";
@@ -149,6 +150,7 @@ export async function buildInvoiceViewModel(invoiceId: string, businessId: strin
       amount: itemTotals.amount.toNumber(),
     },
     chargesTax: charges.greaterThan(0) ? round2(charges.times(toDecimal(invoice.chargesTaxRate)).dividedBy(100)).toNumber() : 0,
+    division: divisionLines(invoice),
     hasLineDiscount: invoice.items.some((item) => toDecimal(item.discount).greaterThan(0)),
     amountInWords: amountInWords(toDecimal(invoice.total).toNumber()),
     stateWithCode,

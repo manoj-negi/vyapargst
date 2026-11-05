@@ -34,7 +34,7 @@
 <%- include('../partials/page-header', {
   title: config.label + ' ' + invoice.invoiceNo,
   badge: statusBadge,
-  subtitle: customer.name + (invoice.department ? ' · ' + invoice.department : '') + ' · ' + fdate(invoice.invoiceDate) + ' · ' + inr(invoice.total) + (settles && !cancelled && Number(invoice.balance) > 0 ? ' · ' + inr(invoice.balance) + ' due' : ''),
+  subtitle: customer.name + (divisionText(invoice) ? ' · ' + divisionText(invoice) : '') + ' · ' + fdate(invoice.invoiceDate) + ' · ' + inr(invoice.total) + (settles && !cancelled && Number(invoice.balance) > 0 ? ' · ' + inr(invoice.balance) + ' due' : ''),
   back: { href: config.basePath, label: config.pluralLabel, key: config.basePath },
   actions: acts
 }) %>

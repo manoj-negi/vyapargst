@@ -44,7 +44,10 @@ const documentSchema = z.object({
   chargesTaxRate: z.preprocess(blankToUndefined, z.coerce.number().min(0).max(100).default(0)),
   partyInvoiceNo: z.string().trim().max(40).optional(),
   partyInvoiceDate: optionalDate,
-  department: z.string().trim().max(80, "Section / department can be at most 80 characters").optional(),
+  section: z.string().trim().max(80, "Section can be at most 80 characters").optional(),
+  department: z.string().trim().max(80, "Department can be at most 80 characters").optional(),
+  // "1" keeps an older combined Section / Department value unclassified, "0" means it was classified
+  legacySectionDepartment: z.enum(["0", "1"]).optional(),
   notes: z.string().trim().max(1000).optional(),
   convertedFromId: z.string().trim().optional(),
   originalDocId: z.string().trim().optional(),
@@ -69,7 +72,9 @@ function toInput(data: z.infer<typeof documentSchema>, config: DocTypeConfig): D
     chargesTaxRate: data.chargesTaxRate,
     partyInvoiceNo: data.partyInvoiceNo,
     partyInvoiceDate: data.partyInvoiceDate ?? null,
+    section: data.section || null,
     department: data.department || null,
+    legacySectionDepartment: data.legacySectionDepartment === undefined ? undefined : data.legacySectionDepartment === "1",
     notes: data.notes,
     convertedFromId: data.convertedFromId || null,
     originalDocId: data.originalDocId || null,
@@ -133,6 +138,15 @@ async function rerenderWithError(req: Request, res: Response, config: DocTypeCon
   return renderForm(req, res, config, { invoice, prefill, errors, status: 422 });
 }
 
+function uniqueCaseInsensitive(values: string[]) {
+  return values.filter((v, i) => values.findIndex((w) => w.toLowerCase() === v.toLowerCase()) === i);
+}
+
+/** Section / department copied onto a new document (an unclassified older value stays unclassified). */
+function divisionPrefill(doc: { section: string | null; department: string | null; legacySectionDepartment: boolean }) {
+  return { section: doc.section, department: doc.department, legacySectionDepartment: doc.legacySectionDepartment };
+}
+
 function formLineFromBody(i: Record<string, unknown>) {
   return {
     productId: i.productId,
@@ -153,8 +167,8 @@ export function documentController(docType: DocType) {
 
   async function list(req: Request, res: Response) {
     const business = res.locals.business;
-    const { customerId, paymentStatus, invoiceNo, from, to, status, department } = req.query as Record<string, string>;
-    // "q" searches number, department and customer; "invoiceNo" is kept for older links
+    const { customerId, paymentStatus, invoiceNo, from, to, status, section, department } = req.query as Record<string, string>;
+    // "q" searches number, section, department and customer; "invoiceNo" is kept for older links
     const q = ((req.query.q as string) || invoiceNo || "").trim();
 
     const where: Prisma.SaleInvoiceWhereInput = { businessId: business.id, docType, status: status === "CANCELLED" ? "CANCELLED" : status === "ALL" ? undefined : "ACTIVE" };
@@ -163,12 +177,18 @@ export function documentController(docType: DocType) {
     if (q) {
       where.OR = [
         { invoiceNo: { contains: q, mode: "insensitive" } },
+        { section: { contains: q, mode: "insensitive" } },
         { department: { contains: q, mode: "insensitive" } },
         { customer: { name: { contains: q, mode: "insensitive" } } },
       ];
     }
-    if (department === "__none") where.department = null;
-    else if (department) where.department = { equals: department, mode: "insensitive" };
+    // Older unclassified values are neither a section nor a department, so they only match "None"
+    const and: Prisma.SaleInvoiceWhereInput[] = [];
+    if (section === "__none") and.push({ section: null });
+    else if (section) and.push({ section: { equals: section, mode: "insensitive" } });
+    if (department === "__none") and.push({ OR: [{ department: null }, { legacySectionDepartment: true }] });
+    else if (department) and.push({ department: { equals: department, mode: "insensitive" }, legacySectionDepartment: false });
+    if (and.length) where.AND = and;
     if (from || to) {
       where.invoiceDate = {
         ...(from ? { gte: new Date(from) } : {}),
@@ -176,7 +196,7 @@ export function documentController(docType: DocType) {
       };
     }
 
-    const [invoices, agg, count, departmentRows] = await Promise.all([
+    const [invoices, agg, count, sectionRows, departmentRows] = await Promise.all([
       prisma.saleInvoice.findMany({
         where,
         include: { customer: true, convertedTo: { select: { id: true, invoiceNo: true, status: true } } },
@@ -186,7 +206,10 @@ export function documentController(docType: DocType) {
       prisma.saleInvoice.aggregate({ where: { ...where, status: "ACTIVE" }, _sum: { total: true, receivedAmount: true, balance: true } }),
       prisma.saleInvoice.count({ where }),
       config.side === "SALE"
-        ? prisma.saleInvoice.groupBy({ by: ["department"], where: { businessId: business.id, docType, department: { not: null } }, orderBy: { department: "asc" } })
+        ? prisma.saleInvoice.groupBy({ by: ["section"], where: { businessId: business.id, docType, section: { not: null } }, orderBy: { section: "asc" } })
+        : Promise.resolve([] as { section: string | null }[]),
+      config.side === "SALE"
+        ? prisma.saleInvoice.groupBy({ by: ["department"], where: { businessId: business.id, docType, department: { not: null }, legacySectionDepartment: false }, orderBy: { department: "asc" } })
         : Promise.resolve([] as { department: string | null }[]),
     ]);
 
@@ -202,8 +225,9 @@ export function documentController(docType: DocType) {
         outstanding: Number(agg._sum.balance || 0),
       },
       invoiceCount: count,
-      departments: departmentRows.map((r) => r.department as string),
-      filters: { customerId: customerId || "", paymentStatus: paymentStatus || "", q, invoiceNo: q, department: department || "", from: from || "", to: to || "", status: status || "" },
+      sections: uniqueCaseInsensitive(sectionRows.map((r) => r.section as string)),
+      departments: uniqueCaseInsensitive(departmentRows.map((r) => r.department as string)),
+      filters: { customerId: customerId || "", paymentStatus: paymentStatus || "", q, invoiceNo: q, section: section || "", department: department || "", from: from || "", to: to || "", status: status || "" },
     });
   }
 
@@ -212,7 +236,7 @@ export function documentController(docType: DocType) {
     const { fromEstimate, against, duplicateOf } = req.query as Record<string, string>;
     let prefill: Record<string, unknown> | null = null;
 
-    // Duplicate: same party, department, lines and charges; new number and today's date; no payments
+    // Duplicate: same party, section, department, lines and charges; new number and today's date; no payments
     if (duplicateOf && !config.returnOf) {
       const source = await prisma.saleInvoice.findFirst({
         where: { id: duplicateOf, businessId: business.id, docType },
@@ -221,7 +245,7 @@ export function documentController(docType: DocType) {
       if (!source) throw new AppError(`${config.label} to copy was not found`, 404);
       prefill = {
         customerId: source.customerId,
-        department: source.department,
+        ...divisionPrefill(source),
         sourceLabel: `Copy of ${source.invoiceNo}. It gets a new number and today's date; payments are not copied.`,
         invoiceDiscountValue: source.invoiceDiscountValue ?? source.discount,
         invoiceDiscountType: source.invoiceDiscountType ?? "FIXED",
@@ -248,7 +272,7 @@ export function documentController(docType: DocType) {
         customerId: estimate.customerId,
         convertedFromId: estimate.id,
         sourceLabel: `Converting estimate ${estimate.invoiceNo}`,
-        department: estimate.department,
+        ...divisionPrefill(estimate),
         invoiceDiscountValue: estimate.invoiceDiscountValue ?? 0,
         invoiceDiscountType: estimate.invoiceDiscountType ?? "PERCENTAGE",
         chargesLabel: estimate.chargesLabel,
@@ -269,7 +293,7 @@ export function documentController(docType: DocType) {
         customerId: original.customerId,
         originalDocId: original.id,
         sourceLabel: `Return against ${original.invoiceNo} dated ${original.invoiceDate.toLocaleDateString("en-IN")}`,
-        department: original.department,
+        ...divisionPrefill(original),
         adjustAgainstOriginal: true,
         items: formItems(original.items, config),
       };

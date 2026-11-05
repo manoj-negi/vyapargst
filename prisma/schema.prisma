@@ -362,9 +362,13 @@ model SaleInvoice {
   chargesLabel    String?
   chargesAmount   Decimal       @default(0) @db.Decimal(12, 2)
   chargesTaxRate  Decimal       @default(0) @db.Decimal(5, 2)
-  // Section / department of the customer this document is for (sale side). Stored per document,
-  // so one customer record can be billed for several departments.
+  // Section and department of the customer this document is for (sale side). Stored per document,
+  // so one customer record can be billed for several sections / departments.
+  section         String?
   department      String?
+  // true while "department" still holds an older value saved under the combined label
+  // "Section / Department" that has not been classified as a section or a department yet
+  legacySectionDepartment Boolean @default(false)
   // Supplier's own bill number/date on purchase bills and debit notes
   partyInvoiceNo  String?
   partyInvoiceDate DateTime?
@@ -399,6 +403,7 @@ model SaleInvoice {
   @@unique([businessId, docType, invoiceNo])
   @@index([businessId, docType, invoiceDate])
   @@index([businessId, customerId, department])
+  @@index([businessId, customerId, section])
   @@index([businessId, invoiceDate])
   @@index([businessId, paymentStatus])
 }
@@ -428,6 +433,7 @@ model SaleInvoiceItem {
   finalAmount    Decimal     @db.Decimal(12, 2)
 
   @@index([invoiceId])
+  @@index([productId])
 }
 
 // Legacy per-invoice payments. Superseded by PaymentVoucher/PaymentAllocation; rows are copied there by migration.

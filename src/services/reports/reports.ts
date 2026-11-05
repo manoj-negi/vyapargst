@@ -1,3 +1,4 @@
+import { divisionOf } from "../../lib/division";
 import type { DocType, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { Decimal, toDecimal } from "../../lib/decimal";
@@ -42,6 +43,7 @@ async function register(businessId: string, f: ReportFilters, main: DocType, ret
   const sum = { taxable: new Decimal(0), cgst: new Decimal(0), sgst: new Decimal(0), igst: new Decimal(0), cess: new Decimal(0), total: new Decimal(0), balance: new Decimal(0) };
   const rows = docs.map((doc) => {
     const sign = doc.docType === ret ? -1 : 1;
+    const div = divisionOf(doc);
     const party = (doc.partySnapshot as { name?: string; gstin?: string } | null) ?? doc.customer;
     const vals = [doc.taxableAmount, doc.cgst, doc.sgst, doc.igst, doc.cess, doc.total, doc.balance].map((v) => toDecimal(v).times(sign));
     sum.taxable = sum.taxable.plus(vals[0]);
@@ -51,15 +53,16 @@ async function register(businessId: string, f: ReportFilters, main: DocType, ret
     sum.cess = sum.cess.plus(vals[4]);
     sum.total = sum.total.plus(vals[5]);
     sum.balance = sum.balance.plus(vals[6]);
-    return [d(doc.invoiceDate), doc.invoiceNo, doc.partyInvoiceNo, DOC_TYPES[doc.docType].label, party.name ?? "", doc.department ?? "", party.gstin ?? "", ...vals.map(m)];
+    return [d(doc.invoiceDate), doc.invoiceNo, doc.partyInvoiceNo, DOC_TYPES[doc.docType].label, party.name ?? "", div.section ?? "", div.department ?? "", div.unclassified ?? "", party.gstin ?? "", ...vals.map(m)];
   });
   return {
     title,
     dated: true,
-    // Sales show the section / department column; purchases show the supplier's bill number instead
-    columns: ["Date", "Number", "Party Bill No", "Type", "Party", "Section / Department", "GSTIN", "Taxable ₹", "CGST ₹", "SGST ₹", "IGST ₹", "Cess ₹", "Total ₹", "Balance ₹"],
-    rows: rows.map((r) => (main === "SALE_INVOICE" ? [...r.slice(0, 2), ...r.slice(3)] : [...r.slice(0, 5), ...r.slice(6)])),
-    footer: [["", "Total", "", "", "", "", m(sum.taxable), m(sum.cgst), m(sum.sgst), m(sum.igst), m(sum.cess), m(sum.total), m(sum.balance)]],
+    // Sales show section and department; purchases show the supplier's bill number instead.
+    // "Unclassified" holds older combined values not yet classified (dropped when there are none).
+    columns: ["Date", "Number", "Party Bill No", "Type", "Party", "Section", "Department", "Unclassified", "GSTIN", "Taxable ₹", "CGST ₹", "SGST ₹", "IGST ₹", "Cess ₹", "Total ₹", "Balance ₹"],
+    rows: rows.map((r) => (main === "SALE_INVOICE" ? [...r.slice(0, 2), ...r.slice(3)] : [...r.slice(0, 5), ...r.slice(8)])),
+    footer: [["", "Total", "", "", "", "", "", "", m(sum.taxable), m(sum.cgst), m(sum.sgst), m(sum.igst), m(sum.cess), m(sum.total), m(sum.balance)]],
     note: "Cancelled documents excluded. Credit/debit notes are shown as negative amounts.",
   };
 }
@@ -67,12 +70,19 @@ async function register(businessId: string, f: ReportFilters, main: DocType, ret
 export async function salesReport(businessId: string, f: ReportFilters) {
   const r = await register(businessId, f, "SALE_INVOICE", "CREDIT_NOTE", "Sales Register");
   r.columns = r.columns.filter((c) => c !== "Party Bill No");
+  const unclassified = r.columns.indexOf("Unclassified");
+  if (!r.rows.some((row) => row[unclassified])) {
+    r.columns.splice(unclassified, 1);
+    r.rows = r.rows.map((row) => row.filter((_, i) => i !== unclassified));
+    r.footer = r.footer?.map((row) => row.filter((_, i) => i !== unclassified));
+  }
   return r;
 }
 
 export async function purchaseReport(businessId: string, f: ReportFilters) {
   const r = await register(businessId, f, "PURCHASE_BILL", "DEBIT_NOTE", "Purchase Register");
-  r.columns = r.columns.filter((c) => c !== "Section / Department");
+  r.columns = r.columns.filter((c) => !["Section", "Department", "Unclassified"].includes(c));
+  r.footer = r.footer?.map((row) => [row[0], row[1], ...row.slice(4)]);
   return r;
 }
 

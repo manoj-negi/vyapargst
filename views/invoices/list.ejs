@@ -3,7 +3,12 @@
   var settles = !!config.settlementDirection;
   var paidWord = config.settlementDirection === 'OUT' ? 'Paid' : 'Received';
   var showDept = config.side === 'SALE';
-  var anyFilter = filters.customerId || filters.paymentStatus || filters.q || filters.department || filters.from || filters.to || filters.status;
+  // Each column is shown when the listed documents use it (or it is being filtered), so an unused one takes no space
+  var divs = invoices.map(function (inv) { return divisionOf(inv); });
+  var showSectionCol = showDept && (!!filters.section || divs.some(function (d) { return d.section || d.unclassified; }));
+  var showDepartmentCol = showDept && (!!filters.department || divs.some(function (d) { return d.department; }));
+  var colCount = 6 + (showSectionCol ? 1 : 0) + (showDepartmentCol ? 1 : 0) + (settles ? 1 : 0);
+  var anyFilter = filters.customerId || filters.paymentStatus || filters.q || filters.section || filters.department || filters.from || filters.to || filters.status;
   var createLabel = { SALE_INVOICE: 'New invoice', ESTIMATE: 'New estimate', PURCHASE_BILL: 'New purchase', CREDIT_NOTE: 'New sale return', DEBIT_NOTE: 'New purchase return' }[config.docType];
   var actions = config.returnOf
     ? '<a href="' + config.basePath + '/new" class="btn btn-outline-secondary">Return without a bill</a>'
@@ -27,7 +32,7 @@
     <form method="GET" action="<%= config.basePath %>" class="filter-bar" role="search">
       <div class="f f-search">
         <label class="form-label" for="fNo">Search</label>
-        <div class="search-input"><i class="icon-search"></i><input type="search" id="fNo" name="q" class="form-control form-control-sm" placeholder="<%= showDept ? 'Number, customer or department' : 'Number or ' + config.partyLabel.toLowerCase() %>" value="<%= filters.q %>"></div>
+        <div class="search-input"><i class="icon-search"></i><input type="search" id="fNo" name="q" class="form-control form-control-sm" placeholder="<%= showDept ? 'Number, customer, section or department' : 'Number or ' + config.partyLabel.toLowerCase() %>" value="<%= filters.q %>"></div>
       </div>
       <div class="f f-select-lg">
         <label class="form-label" for="fParty"><%= config.partyLabel %></label>
@@ -37,6 +42,14 @@
         </select>
       </div>
       <% if (showDept) { %>
+      <div class="f f-select">
+        <label class="form-label" for="fSection">Section</label>
+        <select id="fSection" name="section" class="form-select form-select-sm">
+          <option value="">All</option>
+          <option value="__none" <%= filters.section === '__none' ? 'selected' : '' %>>No section</option>
+          <% sections.forEach(function(d) { %><option value="<%= d %>" <%= filters.section && filters.section.toLowerCase() === d.toLowerCase() ? 'selected' : '' %>><%= d %></option><% }) %>
+        </select>
+      </div>
       <div class="f f-select">
         <label class="form-label" for="fDept">Department</label>
         <select id="fDept" name="department" class="form-select form-select-sm">
@@ -80,7 +93,8 @@
             <th data-sort="date" style="width:118px">Date</th>
             <th data-sort="text" style="width:130px">Number</th>
             <th data-sort="text"><%= config.partyLabel %></th>
-            <% if (showDept) { %><th data-sort="text" style="width:180px">Section / Department</th><% } %>
+            <% if (showSectionCol) { %><th data-sort="text" style="width:150px">Section</th><% } %>
+            <% if (showDepartmentCol) { %><th data-sort="text" style="width:150px">Department</th><% } %>
             <th data-sort="num" class="num" style="width:130px">Amount</th>
             <% if (settles) { %><th data-sort="num" class="num" style="width:130px">Balance</th><% } %>
             <th style="width:120px">Status</th>
@@ -89,7 +103,7 @@
         </thead>
         <tbody>
           <% if (invoices.length === 0) { %>
-            <tr data-static><td colspan="8">
+            <tr data-static><td colspan="<%= colCount %>">
               <div class="empty-state">
                 <i class="icon-file-text"></i>
                 <% if (anyFilter) { %>
@@ -110,7 +124,18 @@
                 <% if (inv.partyInvoiceNo) { %><div class="cell-sub">Bill <%= inv.partyInvoiceNo %></div><% } %>
               </td>
               <td><div class="cell-truncate" title="<%= inv.customer.name %>"><%= inv.customer.name %></div></td>
-              <% if (showDept) { %><td><% if (inv.department) { %><a href="<%= config.basePath %>?department=<%= encodeURIComponent(inv.department) %>" class="text-reset cell-truncate d-block" title="Show all <%= config.pluralLabel.toLowerCase() %> for <%= inv.department %>"><%= inv.department %></a><% } else { %><span class="muted">—</span><% } %></td><% } %>
+              <% var div = divs[invoices.indexOf(inv)]; %>
+              <% if (showSectionCol) { %>
+                <% if (div.unclassified) { %>
+                  <%# Not yet known to be a section or a department: shown as typed and marked %>
+                  <td data-sort-value="<%= div.unclassified %>"><span class="cell-truncate d-block" title="Saved under the old combined Section / Department label. Edit the invoice to classify it."><%= div.unclassified %></span><span class="badge text-bg-light border fw-normal">Unclassified</span></td>
+                <% } else { %>
+                  <td><% if (div.section) { %><a href="<%= config.basePath %>?section=<%= encodeURIComponent(div.section) %>" class="text-reset cell-truncate d-block" title="Show all <%= config.pluralLabel.toLowerCase() %> for section <%= div.section %>"><%= div.section %></a><% } else { %><span class="muted">—</span><% } %></td>
+                <% } %>
+              <% } %>
+              <% if (showDepartmentCol) { %>
+                <td><% if (div.department) { %><a href="<%= config.basePath %>?department=<%= encodeURIComponent(div.department) %>" class="text-reset cell-truncate d-block" title="Show all <%= config.pluralLabel.toLowerCase() %> for department <%= div.department %>"><%= div.department %></a><% } else { %><span class="muted">—</span><% } %></td>
+              <% } %>
               <td class="num"><%= inr(inv.total) %></td>
               <% if (settles) { %><td class="num <%= !cancelled && Number(inv.balance) > 0 ? 'text-danger' : 'muted' %>"><%= inr(inv.balance) %></td><% } %>
               <td>

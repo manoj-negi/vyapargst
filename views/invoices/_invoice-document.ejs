@@ -71,7 +71,9 @@
   var docTitle = docCfg.docType === 'SALE_INVOICE' && business.gstRegistered === false ? 'Bill of Supply' : docCfg.title;
   var isPurchaseDoc = docCfg.side === 'PURCHASE';
   var showSettlement = !!docCfg.settlementDirection;
-  var deliveryAddress = customer.shippingAddress && customer.shippingAddress !== customer.billingAddress ? customer.shippingAddress : null;
+  // Printed only when it adds something: not when the billing address already contains it (e.g. just the city)
+  var addrKey = function (a) { return String(a || '').toLowerCase().replace(/[\s,.]+/g, ' ').trim(); };
+  var deliveryAddress = customer.shippingAddress && addrKey(customer.shippingAddress) && addrKey(customer.billingAddress).indexOf(addrKey(customer.shippingAddress)) === -1 ? customer.shippingAddress : null;
 %>
 <div class="invoice-doc">
 <table class="doc-layout">
@@ -115,7 +117,9 @@
           </div>
           <% if (deliveryAddress) { %><div class="muted" style="margin-top:6px;">Delivery Address: <span style="white-space:pre-line;"><%= deliveryAddress %></span></div><% } %>
         </td>
-        <td style="width:25%; border-bottom:none;">
+        <%# Section and Department print separately, each only when filled; with neither, the details use both columns %>
+        <% var divisionRows = typeof division !== 'undefined' ? division : []; %>
+        <td style="width:<%= divisionRows.length ? '25%' : '50%' %>; border-bottom:none;<%= divisionRows.length ? '' : ' border-right:none;' %>"<%- divisionRows.length ? '' : ' colspan="2"' %>>
           <div>No: <strong><%= invoice.invoiceNo %></strong></div>
           <div>Date: <strong><%= formatDate(invoice.invoiceDate) %></strong></div>
           <% if (invoice.dueDate) { %><div><%= docCfg.docType === 'ESTIMATE' ? 'Valid Until' : 'Due Date' %>: <strong><%= formatDate(invoice.dueDate) %></strong></div><% } %>
@@ -124,15 +128,13 @@
           <div>Place of Supply: <strong style="white-space:nowrap;"><%= stateWithCode(invoice.placeOfSupply) %></strong></div>
           <% if (docCfg.docType !== 'ESTIMATE') { %><div>Reverse Charge: <strong>No</strong></div><% } %>
         </td>
+        <% if (divisionRows.length) { %>
         <td style="width:25%; border-right:none; border-bottom:none;">
-          <% if (invoice.department) { %>
-            <div>SECTION / DEPARTMENT: <strong><%= invoice.department %></strong></div>
-          <% } else { %>
-            <%# Invoices without their own department keep printing the customer record's values, as before %>
-            <% if (customer.section) { %><div>SECTION: <strong><%= customer.section %></strong></div><% } %>
-            <% if (customer.department) { %><div>DEPARTMENT: <strong><%= customer.department %></strong></div><% } %>
-          <% } %>
+          <% divisionRows.forEach(function (d) { %>
+            <div><% if (d.label) { %><%= d.label %>: <% } %><strong><%= d.value %></strong></div>
+          <% }) %>
         </td>
+        <% } %>
       </tr>
     </table>
   <div class="items-wrapper">
