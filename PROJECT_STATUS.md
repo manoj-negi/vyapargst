@@ -702,3 +702,108 @@ This was a visual change only. Records, routes, APIs, validations, calculations,
 - **Fix:** `scripts/build-www.mjs` now inlines the stylesheet, config, script and logo into `offline.html` and `index.html`.
 - **Verified on the Android emulator** (API 35, installed with `sdkmanager`) with the rebuilt debug APK: a normal launch reaches the sign-in page at `http://192.168.1.46:3000`; starting in airplane mode shows the connection screen, and after the connection returns the app opens sign-in by itself.
 - The Android SDK, emulator and JDK 21 are now installed in the user's folders (`~/Library/Android/sdk`, `~/.local/java`), with the Android SDK license accepted at the user's request, so `npm run apk:debug` works on this Mac.
+
+## 17. AI Import Purchase Bill (2026-11-05)
+
+Purchase Bills → **Import bill with AI**: upload → reading → editable review → **Confirm & Save Purchase**. Manual entry (New purchase) is unchanged.
+
+### Setup (AI provider)
+- **Provider:** Anthropic Claude API through the official SDK (`@anthropic-ai/sdk` 1.3.0); default model `claude-opus-5-5`, override with `AI_IMPORT_MODEL`. The provider code sits behind `BillExtractor` (`src/services/purchaseImport/extractor.ts`), so it can be replaced.
+- **Configure on the server only:** add `ANTHROPIC_API_KEY=sk-ant-…` to `.env` and restart. The key is never sent to browsers or the mobile app. Without a key, PDFs and photos show **"AI setup required"** with these steps, and nothing is simulated.
+- **What is sent:** only for documents that need AI (PDFs, photos/scans, documents without a clear item table): the file content (PDF pages, images, or the extracted text and tables) goes to Anthropic for that one request. Spreadsheets and documents with a clear item table are read on the server and sent nowhere. Logs record only an error name, never document content or keys.
+- **Cost:** billed by Anthropic per token (Claude Opus 5.5: $4 per million input tokens and $20 per million output tokens). A typical one- or two-page bill should be in the range of a few US cents; long or many-page scans cost more. This is an estimate: check your usage in the Anthropic console.
+- **Safety:**
+  - document text is wrapped as data, and the system prompt says to ignore instructions inside it;
+  - the answer must match a strict schema (Zod, structured outputs), or it is rejected;
+  - server-side refusal fallback is enabled (`server-side-fallback-2026-07-01`, `fallbacks: "default"`).
+
+### Formats (detected from content, not the extension)
+
+| Format | How it is read |
+|---|---|
+| PDF | Embedded text read with pdf.js; scanned PDFs (no text layer) are read by the AI from the page images. Password-protected or damaged files get a clear message. |
+| JPG/JPEG, PNG, WEBP | Images, with camera orientation and the user's rotation applied |
+| HEIC/HEIF | Converted with macOS `sips` (the bundled image library cannot decode HEIC). Elsewhere: an instruction to send JPEG instead. |
+| TIFF | Up to 10 pages |
+| XLSX, XLS, ODS, CSV, TSV | SheetJS: every sheet, merged headers filled, formatted values. Formulas are never calculated; one without a saved result is flagged. Macros and external links are not loaded. |
+| DOCX | mammoth: tables and paragraphs; embedded pictures go to the AI |
+| ODT, PPTX | ZIP/XML: tables, text, embedded pictures |
+| RTF, TXT | Text and tabbed tables |
+| DOC, PPT (legacy) | Converted with LibreOffice when installed (`SOFFICE_PATH`); it is **not installed here**, so these get a "save as DOCX/PPTX/PDF or install LibreOffice" message |
+
+- **Limits:** 10 files, 15 MB each, 40 MB per upload, 50 PDF pages.
+- **Refused uploads:** an unsupported file stops the upload with the reason; nothing is skipped silently.
+- **Several files:** choose whether they are one bill (pages of one import) or separate bills (one import each).
+
+### Review
+- **Layout:** the original document sits beside the editable data (images can be rotated; PDFs embedded; spreadsheets and documents shown as read). Phones get Document / Details tabs.
+- **Editing:**
+  - every field can be edited, and rows added or deleted;
+  - supplier: chosen, or created on confirm, matched by GSTIN, then exact name, with similar names suggested;
+  - document type: purchase bill, or catalogue / price list / quotation, which create items only;
+  - spreadsheet and table mapping: choose the sheet or table, the header row and each column.
+- **Highlighted:** uncertain fields, unmatched lines, suggested matches to confirm, similar items of another size, unit conversions needed, GST rate different from the item, printed vs calculated line amounts, cost changes, possible duplicate bills, the same file uploaded before, and the total check.
+- **Before you confirm:** stock added, new items, default purchase-price changes, and the bill total and outstanding (saved unpaid; payment terms on the bill are shown, never treated as payment).
+- **Nothing changes before confirmation:** reading, auto-saved drafts and resuming change no stock, prices or balances.
+
+### Matching, units, costs
+- **Matching order:**
+  1. this supplier's remembered item mapping;
+  2. exact item code or barcode;
+  3. names as suggestions only. A same name must be confirmed, and a different size or variant (e.g. 70 vs 75 GSM) is never suggested. Confirmed matches and their unit conversions are remembered (`SupplierItemMap`).
+- **Units:** the item's base unit, or its second unit with its conversion rate, is used automatically. Any other bill unit (e.g. BOX for an item kept in pieces) asks "1 BOX = ? Pieces"; the purchase is then posted in base units, so stock is right.
+- **Cost comparison:** per base unit, after line and bill discounts, excluding GST for a GST-registered business, against the item's saved purchase price on the same basis. Also shown: the last purchase reference and date.
+- **Default purchase price:** an increase pre-ticks "Update the item's default purchase price", a decrease does not. Changes are recorded in `ProductPriceHistory`. Selling prices, older invoices and their saved cost/profit snapshots are never changed, and stock is not revalued. The purchase always records the actual bill rate.
+
+### Validation and posting
+- **Totals:** recalculated with the app's GST engine (never AI arithmetic) and compared with the printed total within ₹1.00. A larger difference must be ticked as checked.
+- **Duplicates:** the same supplier plus the same invoice number (ignoring case and spacing), or the same supplier, date and total, blocks confirmation until ticked. The same file hash is a warning only.
+- **Confirm:** one transaction with a row lock, so double clicks, retries and parallel requests post once. It covers:
+  - the supplier, if new;
+  - new items (stock 0);
+  - approved price changes and their history;
+  - the remembered mappings;
+  - the purchase bill through the normal purchase service (`saveDocument`, which now accepts an outer transaction): stock in, supplier balance, numbering. Round-off makes the payable equal the bill's total when per-unit conversion rounds a few paise.
+- **Edit or cancel** the posted purchase from its page as usual (existing reversal rules).
+- **Storage:**
+  - documents are in `public/uploads/purchase-docs`, which is blocked from public access (404) and served only to the signed-in business;
+  - they are included in backups (`uploads.tar.gz`); drafts are in the database dump;
+  - a purchase saved from an import links to the supplier's document.
+
+### Database
+- Migration `20261105200000_purchase_import` (new tables only): `PurchaseImport`, `PurchaseImportFile`, `SupplierItemMap`, `ProductPriceHistory`.
+- Backup first: `~/vyapargst-backups/2026-11-05_184503_before-purchase-import`.
+
+### Verified
+- **Unit tests (11):**
+  - content detection of all 18 formats, including renamed files, OLE and ZIP containers, encrypted Office, damaged PDF and unknown binaries;
+  - reading XLSX/XLS/ODS (all sheets, merged headers, formula flag), and CSV/TSV/DOCX/ODT/PPTX/RTF tables all giving the same rows;
+  - text vs scanned PDF; image rotation and TIFF; real HEIC conversion on macOS; the legacy DOC LibreOffice message;
+  - Indian number formats, skipping totals, rate from amount ÷ quantity;
+  - matching: same name only suggested, 70 vs 75 GSM kept apart, code and remembered mapping.
+- **Database tests (5, test database):**
+  - reading, review blockers, conversion and new-item choices;
+  - a draft changes nothing;
+  - two simultaneous confirms post once; a repeat returns "already";
+  - stock, the Box → Pieces line (24 at ₹10), new item, price history, unchanged selling price, unpaid balance, mappings;
+  - a second import of the same bill is remembered, flagged as a duplicate and refused;
+  - a price list creates items only;
+  - a photo without a key gives "AI setup required"; an .exe is refused;
+  - Claude extractor with a stand-in client: request shape (PDF document block, tables as data, schema format, system prompt) and schema rejection.
+- **Browser (test copy, 22 checks):**
+  - the Purchase Bills button; the upload page (setup notice, camera, formats); refusal of an unsupported file;
+  - the Excel bill read without AI; suggested and remembered matches; summary; totals matching the printed total;
+  - the draft changes nothing and resumes after reload;
+  - confirm with a double click gives one purchase, stock +5 on the existing item with no duplicate item, the document linked on the bill, and the PDF working;
+  - documents are not public;
+  - photo: "AI setup required" and rotation;
+  - phone tabs, no sideways scroll.
+- **Regression:** build, unit 39/39, integration 26/26, invoice entry 15/15, phone app 46/46, profit panel 36/36.
+
+### Not verified here / limitations
+- **Live AI reading** of real PDFs, scans and photos was not run: there is no Anthropic API key on this machine. The integration is complete and tested with a stand-in client only. After adding a key, test with a few real bills; each one is a paid API call.
+- **LibreOffice is not installed,** so legacy DOC/PPT conversion is untested; DOCX, PPTX and PDF work.
+- **HEIC conversion relies on macOS;** on a Linux server, phones should send JPEG.
+- **Spreadsheets without recognisable headers** need the column mapping (or AI).
+- **Multi-currency bills** are not handled.
+- **The user's own upload** `bill no 2626.pdf` (real database) is waiting with "AI setup required". Once a key is set, open it from Import purchase bill and click **Read with AI**.

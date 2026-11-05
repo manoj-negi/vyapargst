@@ -1,3 +1,4 @@
+import { purchaseImportRouter } from "./routes/purchaseImport.routes";
 import path from "node:path";
 import express from "express";
 // Patches Express to forward rejected promises from async route handlers to errorHandler
@@ -32,6 +33,8 @@ export function createApp() {
 
   app.use(express.urlencoded({ extended: true }));
   app.use(express.json());
+  // Supplier documents from purchase imports are private: only served through /purchases/import/…
+  app.use("/uploads/purchase-docs", (_req, res) => res.status(404).end());
   app.use(express.static(path.join(__dirname, "../public")));
 
   // Liveness check used by the mobile app's connection screen. No session, no data.
@@ -95,6 +98,7 @@ export function createApp() {
   app.use(businessRouter);
   app.use(productsRouter);
   app.use(customersRouter);
+  app.use(purchaseImportRouter); // before invoicesRouter, whose /purchases/:id would match /purchases/import
   app.use(invoicesRouter);
   app.use(reportsRouter);
   app.use(settingsRouter);

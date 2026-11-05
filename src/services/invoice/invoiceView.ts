@@ -90,6 +90,8 @@ export async function buildInvoiceViewModel(invoiceId: string, businessId: strin
       originalDoc: { select: { id: true, invoiceNo: true, invoiceDate: true, docType: true } },
       convertedFrom: { select: { id: true, invoiceNo: true } },
       convertedTo: { select: { id: true, invoiceNo: true, status: true } },
+      // The supplier's own document, when the purchase came from an import (shown on screen only)
+      importedFrom: { select: { id: true, files: { select: { id: true, originalName: true }, orderBy: { position: "asc" } } } },
     },
   });
 

@@ -368,12 +368,15 @@ export async function saveDocument(
   ctx: ActionContext,
   docType: DocType,
   input: DocumentInput,
-  existingId?: string
+  existingId?: string,
+  /** Run inside the caller's transaction (e.g. an AI bill import that also creates products) */
+  outerTx?: TxClient
 ): Promise<{ document: SaleInvoice; duplicate: boolean }> {
   const config = docConfig(docType);
   const business = ctx.business;
   const settings = effectiveSettings(business);
   validateInput(input);
+  const inTx = <T,>(fn: (tx: TxClient) => Promise<T>): Promise<T> => (outerTx ? fn(outerTx) : prisma.$transaction(fn, { timeout: 30000 }));
 
   if (!existingId && input.clientToken) {
     const already = await prisma.saleInvoice.findUnique({ where: { clientToken: input.clientToken } });
@@ -381,7 +384,7 @@ export async function saveDocument(
   }
 
   try {
-    const document = await prisma.$transaction(
+    const document = await inTx(
       async (tx) => {
         const party = await tx.customer.findFirst({ where: { id: input.partyId, businessId: business.id } });
         if (!party) throw new AppError(`Please select a valid ${config.partyLabel.toLowerCase()}`, 422);
@@ -534,8 +537,7 @@ export async function saveDocument(
         });
 
         return tx.saleInvoice.findUniqueOrThrow({ where: { id: doc.id } });
-      },
-      { timeout: 30000 }
+      }
     );
     return { document, duplicate: false };
   } catch (err) {

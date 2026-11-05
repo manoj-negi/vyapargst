@@ -46,6 +46,12 @@
   </div>
 <% } %>
 
+<% if (invoice.importedFrom && invoice.importedFrom.files.length) { %>
+<div class="alert alert-secondary no-print d-flex flex-wrap gap-2 align-items-center"><i class="icon-paperclip"></i> Supplier's document:
+  <% invoice.importedFrom.files.forEach(function (f) { %><a href="/purchases/import/<%= invoice.importedFrom.id %>/files/<%= f.id %>" target="_blank" rel="noopener"><%= f.originalName %></a><% }) %>
+  <a class="ms-auto small" href="/purchases/import/<%= invoice.importedFrom.id %>">Import details</a>
+</div>
+<% } %>
 <% if (invoice.convertedFrom || invoice.convertedTo || invoice.originalDoc || invoice.returns.length || activeAllocations.length) { %>
 <div class="panel mb-3 no-print">
   <div class="panel-header"><h2 class="panel-title">Linked records</h2></div>

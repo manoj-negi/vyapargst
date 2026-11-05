@@ -12,7 +12,8 @@
   var createLabel = { SALE_INVOICE: 'New invoice', ESTIMATE: 'New estimate', PURCHASE_BILL: 'New purchase', CREDIT_NOTE: 'New sale return', DEBIT_NOTE: 'New purchase return' }[config.docType];
   var actions = config.returnOf
     ? '<a href="' + config.basePath + '/new" class="btn btn-outline-secondary">Return without a bill</a>'
-    : '<a href="' + config.basePath + '/new" class="btn btn-primary"><i class="icon-plus"></i> ' + createLabel + '</a>';
+    : (config.docType === 'PURCHASE_BILL' ? '<a href="/purchases/import" class="btn btn-outline-primary"><i class="icon-sparkles"></i> Import bill with AI</a>' : '') +
+      '<a href="' + config.basePath + '/new" class="btn btn-primary"><i class="icon-plus"></i> ' + createLabel + '</a>';
   var subtitle = config.returnOf
     ? 'To return against a bill, open it and choose ' + (config.docType === 'CREDIT_NOTE' ? '“Sale return”.' : '“Purchase return”.')
     : (config.docType === 'ESTIMATE' ? 'Quotations do not affect stock or balances until converted.' : null);
