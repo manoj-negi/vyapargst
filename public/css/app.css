@@ -1292,3 +1292,12 @@ html { scroll-padding-bottom: 96px; }
 .profit-slot-mobile:empty { display: none; }
 @media (max-width: 991.98px) { .profit-slot-mobile { grid-column: 1 / -1; } .profit-card { max-width: none; margin: 0; } }
 @media print { .profit-card, .profit-slot-mobile, [data-profit-card] { display: none !important; } }
+
+/* Wide screens: the private profit card gets its own sticky column to the right of the invoice */
+.sale-rail:empty { display: none; }
+@media (min-width: 1500px) {
+  .sale-page.profit-in-rail { max-width: calc(1440px + 344px); display: grid; grid-template-columns: minmax(0, 1fr) 320px; column-gap: 24px; align-items: start; }
+  .sale-page.profit-in-rail > :not(.sale-rail) { grid-column: 1; }
+  .sale-page.profit-in-rail > .sale-rail { grid-column: 2; grid-row: 2 / span 19; position: sticky; top: calc(var(--topbar-h) + 16px); align-self: start; }
+  .sale-rail .profit-card { max-width: none; margin: 0; padding: 14px 16px; box-shadow: var(--hl), var(--sh-2); }
+}

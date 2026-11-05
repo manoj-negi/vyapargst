@@ -857,13 +857,21 @@
   }
   if (profitCard) {
     profitCard.querySelector("[data-profit-toggle]").addEventListener("click", () => setProfitShown(!profitShown));
-    // Phones: the card moves below the invoice summary; desktop: beside the dates
-    const desktopSlot = profitCard.parentElement;
+    // Wide screens: its own column right of the invoice (sticky); smaller desktops: beside the dates;
+    // phones: below the invoice summary
+    const headerSlot = profitCard.parentElement;
+    const railSlot = document.querySelector("[data-profit-slot-rail]");
     const mobileSlot = document.querySelector("[data-profit-slot-mobile]");
-    const mq = window.matchMedia("(max-width: 991.98px)");
-    const place = () => { const target = mq.matches ? mobileSlot : desktopSlot; if (target && profitCard.parentElement !== target) target.appendChild(profitCard); };
+    const mqPhone = window.matchMedia("(max-width: 991.98px)");
+    const mqWide = window.matchMedia("(min-width: 1500px)");
+    const place = () => {
+      const target = mqPhone.matches ? mobileSlot : mqWide.matches && railSlot ? railSlot : headerSlot;
+      if (target && profitCard.parentElement !== target) target.appendChild(profitCard);
+      document.querySelector(".sale-page").classList.toggle("profit-in-rail", profitCard.parentElement === railSlot);
+    };
     place();
-    mq.addEventListener("change", place);
+    mqPhone.addEventListener("change", place);
+    mqWide.addEventListener("change", place);
     // A page restored from the back/forward cache starts hidden again
     window.addEventListener("pageshow", (e) => { if (e.persisted) setProfitShown(false); });
     window.addEventListener("pagehide", () => setProfitShown(false));

@@ -7,7 +7,7 @@
   var fe = fieldErrors || {};
 %>
 
-<div class="sale-page">
+<div class="sale-page<%= typeof showProfit !== 'undefined' && showProfit ? ' has-profit-rail' : '' %>">
   <%- include('../partials/page-header', {
     title: invoice ? 'Edit ' + config.label + ' ' + invoice.invoiceNo : 'New ' + config.label,
     subtitle: invoice ? 'Saving re-applies stock and balances for this ' + config.label.toLowerCase() + '; payments already recorded stay linked.' : (config.docType === 'ESTIMATE' ? 'Estimates do not change stock or balances until converted to an invoice.' : 'Type to search items by name, code, HSN or barcode. Enter on the last field adds a row.'),
@@ -263,6 +263,10 @@
       </div>
     </div>
   </form>
+  <% if (typeof showProfit !== 'undefined' && showProfit) { %>
+  <%# Wide screens: the private profit card sits in its own column to the right of the invoice (moved here by invoice-form.js) %>
+  <aside class="sale-rail no-print" aria-label="Private" data-profit-slot-rail></aside>
+  <% } %>
 </div>
 
 <template id="itemRowTemplate">

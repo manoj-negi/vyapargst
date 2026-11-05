@@ -660,7 +660,7 @@ This was a visual change only. Records, routes, APIs, validations, calculations,
 - **Where:**
   - desktop: in the free space under Date / Due Date on the sale invoice create and edit form;
   - phones: moved below the invoice summary.
-  - It is not sticky: it sits inside the header area, so it scrolls with the header. A sticky side rail would need a new column layout.
+  - Wide screens (1500px and up): moved, at the user's request, into its own card in a separate right-hand column beside the invoice (`.sale-rail`), level with the top of the invoice and sticky while scrolling. Between 992 and 1499px it stays beside the dates, because a column there would squeeze the item table.
   - Sale invoices only (not estimates, returns or purchases).
 - **Privacy:**
   - hidden on every load, reload and switch of invoice, and when the page is restored from the back/forward cache. Nothing is remembered;
