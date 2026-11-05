@@ -3,7 +3,7 @@
   var files = imp.files.map(function (f) { return { id: f.id, name: f.originalName, type: f.detectedType, rotation: f.rotation, pages: f.pageCount }; });
   var state = {
     id: imp.id, status: imp.status, error: imp.error, extractor: imp.extractor, draft: imp.draft, sourceData: imp.sourceData, files: files,
-    purchase: imp.purchase, suppliers: suppliers, states: states, fields: fields, aiReady: aiReady,
+    purchase: imp.purchase, suppliers: suppliers, states: states, fields: fields, aiReady: true, services: services,
   };
   var locked = imp.status === 'POSTED' || imp.status === 'POSTING';
 %>
@@ -27,11 +27,12 @@
     </section>
 
     <section class="import-data" data-pane="data" aria-label="Extracted details">
+      <% if (!locked) { %><%- include('_services', { services: services }) %><% } %>
       <div data-scan></div>
       <div data-editor></div>
     </section>
   </div>
 </div>
-<script>window.__IMPORT = <%- JSON.stringify(state).replace(/</g, '\\u003c') %>; window.__AI_HELP = <%- JSON.stringify(aiHelp).replace(/</g, '\\u003c') %>;</script>
+<script>window.__IMPORT = <%- JSON.stringify(state).replace(/</g, '\\u003c') %>;</script>
 <script src="/js/purchase-import.js"></script>
 <%- include('../partials/layout-end') %>

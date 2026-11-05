@@ -40,6 +40,11 @@ export async function confirmImport(ctx: ActionContext, importId: string, input:
 
       // Supplier
       let supplierId = draft.supplierId;
+      // Never a second party with the same GSTIN: an existing one is used
+      if (!supplierId && draft.supplier.gstin) {
+        const same = await tx.customer.findFirst({ where: { businessId: business.id, gstin: draft.supplier.gstin.toUpperCase() } });
+        if (same) supplierId = same.id;
+      }
       if (supplierId) {
         const s = await tx.customer.findFirst({ where: { id: supplierId, businessId: business.id } });
         if (!s) throw new AppError("The chosen supplier no longer exists.", 422);

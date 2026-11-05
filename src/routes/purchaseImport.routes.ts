@@ -12,7 +12,7 @@ import { INDIAN_STATES } from "../lib/indianStates";
 import type { ActionContext } from "../services/documents/documentService";
 import { SUPPORTED_SUMMARY } from "../services/purchaseImport/fileTypes";
 import { LIMITS, libreOfficeAvailable } from "../services/purchaseImport/readers";
-import { AI_SETUP_HELP, getBillExtractor } from "../services/purchaseImport/extractor";
+import { localStatus } from "../services/purchaseImport/localAi";
 import { createImports, DOCS_DIR, discardImport, extractImport, getImport, remapTable, saveDraft, setRotation } from "../services/purchaseImport/service";
 import { reviewDraft } from "../services/purchaseImport/review";
 import { confirmImport } from "../services/purchaseImport/post";
@@ -50,8 +50,7 @@ purchaseImportRouter.get("/purchases/import", requireBusiness, async (req, res) 
     title: "Import purchase bill",
     activeNav: "purchases",
     imports,
-    aiReady: !!getBillExtractor(),
-    aiHelp: AI_SETUP_HELP,
+    services: await localStatus(),
     supported: SUPPORTED_SUMMARY,
     limits: LIMITS,
     libreOffice: await libreOfficeAvailable(),
@@ -86,8 +85,7 @@ purchaseImportRouter.get("/purchases/import/:id", requireBusiness, async (req, r
     imp,
     suppliers,
     states: INDIAN_STATES,
-    aiReady: !!getBillExtractor(),
-    aiHelp: AI_SETUP_HELP,
+    services: await localStatus(),
     fields: FIELDS.map((f) => ({ key: f, label: FIELD_LABELS[f] })),
   });
 });
@@ -115,6 +113,10 @@ purchaseImportRouter.get("/purchases/import/:id/files/:fileId", requireBusiness,
 });
 
 // ---------- API (JSON) ----------
+purchaseImportRouter.get("/api/purchase-imports/status", requireBusiness, async (_req, res) => {
+  res.set("Cache-Control", "no-store").json(await localStatus());
+});
+
 purchaseImportRouter.post("/api/purchase-imports/:id/extract", requireBusiness, async (req, res) => {
   try {
     const imp = await extractImport(ctxFrom(req, res), req.params.id);

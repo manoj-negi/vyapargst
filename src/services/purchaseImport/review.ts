@@ -164,6 +164,14 @@ export async function reviewDraft(business: { id: string; state: string; gstRegi
   const partyState = supplier?.state || draft.supplier.state || stateFromGstin(draft.supplier.gstin) || business.state;
   const intra = isIntraState(business.state, partyState);
 
+  // Lines prepared as new items automatically take a remembered or exact-code match once one applies
+  // (e.g. the supplier was chosen after reading); lines the user set to "create" stay as they are
+  for (const row of draft.rows) {
+    if (row.action !== "create" || !row.autoNew) continue;
+    const m = matchRow(row, products, maps);
+    if (m.productId && (m.status === "remembered" || m.status === "code")) Object.assign(row, { action: "match", productId: m.productId, matchConfirmed: true, autoNew: false });
+  }
+
   const blockers: string[] = [];
   const warnings: string[] = [];
   const rowsIn = draft.rows.filter((r) => r.action !== "skip");
@@ -195,6 +203,9 @@ export async function reviewDraft(business: { id: string; state: string; gstRegi
       if (!np || !np.name.trim()) rowBlockers.push("Enter the new item's name.");
       if (!np || !np.unitName.trim()) rowBlockers.push("Enter the new item's unit.");
       const dupe = products.find((p) => normName(p.name) === normName(np?.name || row.description));
+      // Bills often print the same short name for different variants (e.g. five "Ex-Note Book" at different rates)
+      const sameNew = draft.rows.filter((r) => r.action === "create" && normName(r.newProduct?.name || r.description) === normName(np?.name || row.description));
+      if (sameNew.length > 1) rowBlockers.push(`${sameNew.length} new items would be named "${(np?.name || row.description).trim()}": give each a distinct name (e.g. add its size or pages), or skip the extra lines.`);
       if (dupe) flags.push(`An item named "${dupe.name}" already exists; match it instead of creating a duplicate if it is the same product.`);
     } else {
       // A remembered supplier mapping or an exact code applies even when the line has no item yet
@@ -374,16 +385,20 @@ export async function reviewDraft(business: { id: string; state: string; gstRegi
 
   // Duplicates: same supplier + invoice number (any case/spacing), or same supplier, date and total; same file uploaded before
   const dupBills: Review["duplicates"]["bills"] = [];
-  if (isPurchase && supplierId) {
+  // A supplier found by exact GSTIN counts even before it is chosen in the form
+  const dupSupplierId = supplierId ?? (supplierFind?.how === "GSTIN" ? supplierFind.match?.id ?? null : null);
+  if (isPurchase && dupSupplierId) {
     const bills = await prisma.saleInvoice.findMany({
-      where: { businessId: business.id, docType: "PURCHASE_BILL", status: "ACTIVE", customerId: supplierId },
+      where: { businessId: business.id, docType: "PURCHASE_BILL", status: "ACTIVE", customerId: dupSupplierId },
       select: { id: true, invoiceNo: true, partyInvoiceNo: true, partyInvoiceDate: true, invoiceDate: true, total: true },
     });
     const ref = normCode(draft.invoiceNo);
     for (const b of bills) {
       const sameRef = ref && normCode(b.partyInvoiceNo) === ref;
-      const sameMoney = draft.invoiceDate && (b.partyInvoiceDate ?? b.invoiceDate).toISOString().slice(0, 10) === draft.invoiceDate && Math.abs(toDecimal(b.total).toNumber() - totals.total) <= TOTAL_TOLERANCE;
-      if (sameRef || sameMoney) dupBills.push({ id: b.id, ref: b.partyInvoiceNo ? `${b.partyInvoiceNo} (${b.invoiceNo})` : b.invoiceNo, date: (b.partyInvoiceDate ?? b.invoiceDate).toISOString().slice(0, 10), total: toDecimal(b.total).toNumber() });
+      // Bill dates are stored as local midnight: compare calendar days in local time, not UTC
+      const billDay = (b.partyInvoiceDate ?? b.invoiceDate).toLocaleDateString("en-CA");
+      const sameMoney = draft.invoiceDate && billDay === draft.invoiceDate && Math.abs(toDecimal(b.total).toNumber() - totals.total) <= TOTAL_TOLERANCE;
+      if (sameRef || sameMoney) dupBills.push({ id: b.id, ref: b.partyInvoiceNo ? `${b.partyInvoiceNo} (${b.invoiceNo})` : b.invoiceNo, date: billDay, total: toDecimal(b.total).toNumber() });
     }
     if (dupBills.length && !draft.acknowledged.duplicateBill) blockers.push("This bill may already be entered (see the warning above). Open the existing bill to check, or tick that this is a different bill.");
   }
@@ -394,6 +409,8 @@ export async function reviewDraft(business: { id: string; state: string; gstRegi
         select: { importId: true, originalName: true, import: { select: { status: true } } },
       })
     : [];
+  // The very same file already confirmed as a purchase: must be acknowledged like a duplicate bill
+  if (isPurchase && sameFiles.some((f) => f.import.status === "POSTED") && !draft.acknowledged.duplicateBill && !dupBills.length) blockers.push("This same file was already confirmed as a purchase. Open that import to check, or tick that this is a different bill.");
 
   const stockItems = isPurchase
     ? reviews.filter((r) => r.status !== "skip" && r.baseQuantity).map((r) => ({ name: r.product?.name ?? draft.rows.find((x) => x.id === r.id)!.newProduct?.name ?? "", quantity: r.baseQuantity!, unit: r.baseUnit }))

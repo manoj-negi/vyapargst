@@ -22,9 +22,10 @@ export const AI_SETUP_HELP = [
   "3. Restart the app (npm run dev). The key stays on the server; it is never sent to browsers or the mobile app.",
 ].join("\n");
 
-/** The configured extractor, or null when no provider is set up (the import then says "AI setup required"). */
+/** The Claude extractor when AI_IMPORT_PROVIDER=anthropic and a key are configured; otherwise null. */
 export function getBillExtractor(): BillExtractor | null {
-  const provider = (process.env.AI_IMPORT_PROVIDER || "anthropic").toLowerCase();
+  // Paid API only when chosen explicitly; the default is the free local pipeline
+  const provider = (process.env.AI_IMPORT_PROVIDER || "local").toLowerCase();
   if (provider === "anthropic" && process.env.ANTHROPIC_API_KEY) return new ClaudeBillExtractor();
   return null;
 }

@@ -7,11 +7,16 @@ import sharp from "sharp";
 import { prisma } from "../../lib/prisma";
 import { toDecimal } from "../../lib/decimal";
 import type { ActionContext } from "../documents/documentService";
-import { createImports, extractImport, getImport, saveDraft } from "./service";
+import { createImports, emptyDraft, extractImport, getImport, mergeKeepingEdits, saveDraft } from "./service";
 import { reviewDraft } from "./review";
 import { confirmImport } from "./post";
 import { ClaudeBillExtractor, ExtractionError } from "./extractor";
 import { DraftSchema, type Draft } from "./schema";
+import { tesseractInfo } from "./layout";
+
+// The local AI is optional; tests must not depend on (or wait for) an Ollama on this machine
+process.env.OLLAMA_HOST = "http://127.0.0.1:9";
+process.env.AI_IMPORT_PROVIDER = "local";
 
 // Test fixtures only: every test makes its own business; nothing touches real records.
 async function setup() {
@@ -68,6 +73,8 @@ describe("AI purchase-bill import (deterministic table path)", () => {
     // Same name → suggested (not confirmed); a different size of a similar item is never chosen
     expect([draft.rows[0].productId, draft.rows[0].matchConfirmed]).toEqual([f.paper.id, false]);
     expect(draft.rows[1].productId).toBeNull();
+    // No match at all → prepared as a new item (created only on confirmation)
+    expect([draft.rows[1].action, draft.rows[1].newProduct?.name, draft.rows[2].action, draft.rows[2].newProduct?.hsn]).toEqual(["create", "Gel Pen Blue 0.5mm", "create", "84729010"]);
 
     // Review: blockers until the user confirms, converts and chooses
     draft.supplierId = f.supplier.id;
@@ -75,11 +82,10 @@ describe("AI purchase-bill import (deterministic table path)", () => {
     draft.invoiceDate = "2026-11-01";
     let review = await reviewDraft(f.business, id, draft);
     expect(review.blockers.join(" ")).toMatch(/Confirm the suggested item/);
-    expect(review.blockers.join(" ")).toMatch(/Match this line to an item/);
     expect(review.rows[0].differentSize.map((x) => x.id)).toEqual([f.paper70.id]);
 
     draft.rows[0].matchConfirmed = true;
-    Object.assign(draft.rows[1], { productId: f.pen.id, matchConfirmed: true });
+    Object.assign(draft.rows[1], { action: "match", productId: f.pen.id, matchConfirmed: true });
     review = await reviewDraft(f.business, id, draft);
     expect(review.rows[1].needsConversion).toBe(true); // Box → Pieces is not known: must be entered
     draft.rows[1].unitFactor = 12;
@@ -145,18 +151,101 @@ describe("AI purchase-bill import (deterministic table path)", () => {
     expect(await prisma.saleInvoice.count({ where: { businessId: f.business.id } })).toBe(0);
   });
 
-  it("photos and PDFs without an AI key say \"AI setup required\" and keep the upload", async () => {
+  it("a photo with nothing readable is kept as a draft that says no rows were read (never a fake success); Claude is not called in local mode", async () => {
     const f = await setup();
     const saved = process.env.ANTHROPIC_API_KEY;
-    delete process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = "sk-ant-not-used"; // present, but local mode must not use it
     const jpg = await sharp({ create: { width: 800, height: 600, channels: 3, background: "#fff" } }).jpeg().toBuffer();
     const [id] = await createImports(f.ctx, [tmpUpload("bill-photo.jpg", jpg)], "one");
     const imp = await extractImport(f.ctx, id);
     if (saved) process.env.ANTHROPIC_API_KEY = saved;
-    expect(imp.status).toBe("NEEDS_SETUP");
+    else delete process.env.ANTHROPIC_API_KEY;
+    const info = await tesseractInfo();
+    expect(imp.status).toBe(info.path ? "DRAFT" : "NEEDS_SETUP");
+    expect(imp.error).toMatch(info.path ? /No item lines could be read/ : /Tesseract/);
+    expect(imp.extractor).toBeNull();
+    const steps = (imp.sourceData as { report: { steps: { step: string }[]; ok: boolean } }).report;
+    expect(steps.ok).toBe(false);
+    expect(steps.steps.map((s) => s.step)).not.toContain("Claude API");
+    expect((await draftOf(id)).rows).toEqual([]);
     expect((await getImport(f.business.id, id)).files[0].detectedType).toBe("jpeg");
     // Unsupported content is refused with the reason, never skipped
     await expect(createImports(f.ctx, [tmpUpload("virus.exe", Buffer.from([0x4d, 0x5a, 0, 0, 1, 2, 0, 9]))], "one")).rejects.toThrow(/not a supported file type/);
+  });
+});
+
+// A bill photographed/scanned: the layout of a typical Tally GST invoice, rendered as an image
+const BILL_LINES = [
+  "                          Tax Invoice",
+  "SEHGAL ENTERPRISES                  Invoice No.        Dated",
+  "Shop No. 2 Durga Mandir Complex     26-27/2626         4-Nov-26",
+  "Dehradun",
+  "GSTIN/UIN: 05ASNPS0578E1ZI",
+  "Buyer: Import Test Traders",
+  "Sl Description of Goods    HSN/SAC   Quantity   Rate     Amount",
+  "1  A4 Copier Paper 75 GSM  48025690  10 Ream    230.00   2,300.00",
+  "2  Whiteboard Marker Red   96082000  12 Pcs      25.00     300.00",
+  "                                                         2,600.00",
+  "        Central Tax - CGST                                  156.00",
+  "        State Tax - SGST                                    156.00",
+  "        Total                                             2,912.00",
+  "Amount Chargeable (in words)",
+];
+async function billImage(): Promise<Buffer> {
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="2480" height="${160 + BILL_LINES.length * 70}"><rect width="100%" height="100%" fill="#fff"/>${BILL_LINES.map((l, i) => `<text x="60" y="${110 + i * 70}" font-family="Courier New, Courier, monospace" font-size="40" xml:space="preserve">${esc(l)}</text>`).join("")}</svg>`;
+  return sharp(Buffer.from(svg)).jpeg({ quality: 90 }).toBuffer();
+}
+
+describe("local reading of scans and photos (Tesseract OCR, no AI)", () => {
+  it("reads supplier, invoice, items and totals; a re-read keeps the user's edits and deletions", async (t) => {
+    if (!(await tesseractInfo()).path) return t.skip();
+    const f = await setup();
+    const [id] = await createImports(f.ctx, [tmpUpload("bill-scan.jpg", await billImage())], "one");
+    const imp = await extractImport(f.ctx, id);
+    expect([imp.status, imp.extractor]).toEqual(["DRAFT", "local"]);
+    const d = await draftOf(id);
+    expect([d.supplier.name, d.invoiceNo, d.invoiceDate, d.extractedTotals.grand]).toEqual(["SEHGAL ENTERPRISES", "26-27/2626", "2026-11-04", 2912]);
+    // OCR may misread a GSTIN; it is then left empty for the user, never filled with a wrong one
+    expect([null, "05ASNPS0578E1ZI"]).toContain(d.supplier.gstin);
+    expect(d.rows.map((r) => [r.description, r.hsn, r.quantity, r.unit, r.rate, r.extractedLineTotal])).toEqual([
+      ["A4 Copier Paper 75 GSM", "48025690", 10, "Ream", 230, 2300],
+      ["Whiteboard Marker Red", "96082000", 12, "Pcs", 25, 300],
+    ]);
+    expect(d.rows[0].productId).toBe(f.paper.id);
+    // Two new items with the same name (different variants printed alike) must be named apart first
+    const twins = structuredClone(d);
+    twins.rows.forEach((r) => Object.assign(r, { action: "create", newProduct: { name: "Ex-Note Book", unitName: "Pcs", hsn: null, gstRate: 0, salePrice: null } }));
+    expect((await reviewDraft(f.business, id, twins)).blockers.join(" ")).toMatch(/2 new items would be named "Ex-Note Book"/);
+    // Nothing is created or changed before confirmation
+    expect(await prisma.customer.count({ where: { businessId: f.business.id } })).toBe(1);
+    expect(await prisma.product.count({ where: { businessId: f.business.id } })).toBe(3);
+
+    // The user corrects a quantity, fixes the invoice number and deletes the second line, then reads again
+    d.rows[0].quantity = 11;
+    d.invoiceNo = "26-27/2626-A";
+    d.rows = d.rows.slice(0, 1);
+    await saveDraft(f.ctx, id, d);
+    await extractImport(f.ctx, id);
+    const again = await draftOf(id);
+    expect(again.invoiceNo).toBe("26-27/2626-A");
+    expect(again.rows.map((r) => [r.description, r.quantity])).toEqual([["A4 Copier Paper 75 GSM", 11]]);
+    expect(again.supplier.name).toBe("SEHGAL ENTERPRISES");
+  }, 120000);
+});
+
+describe("re-reading an import", () => {
+  const row = (id: string, description: string, quantity: number, rate: number) => ({
+    id, description, supplierCode: null, barcode: null, hsn: null, quantity, freeQuantity: null, unit: "Pcs", packNote: null, unitFactor: null, rate, rateIncludesTax: false,
+    discountPercent: null, discountAmount: null, gstRate: 18, extractedLineTotal: null, uncertain: [], action: "match" as const, productId: null, matchConfirmed: false, newProduct: null, updatePrice: null,
+  });
+  it("with no earlier reading, keeps lines typed by hand AND adds every line read (never only the typed ones)", () => {
+    const typed = { ...emptyDraft("invoice", [row("u1", "index File", 10, 110)], null), invoiceNo: "26-27/2626" };
+    const read = { ...emptyDraft("invoice", [row("m1", "Index File", 10, 93.22), row("m2", "L Folder", 30, 59.32), row("m3", "Ex-Note Book", 10, 154.1)], null), supplier: { ...typed.supplier, name: "SEHGAL ENTERPRISES" } };
+    const out = mergeKeepingEdits(typed, null, read);
+    expect(out.rows.map((r) => r.description)).toEqual(["index File", "Index File", "L Folder", "Ex-Note Book"]);
+    expect([out.invoiceNo, out.supplier.name]).toEqual(["26-27/2626", "SEHGAL ENTERPRISES"]);
+    expect(out.notes[0]).toMatch(/delete any duplicates/);
   });
 });
 

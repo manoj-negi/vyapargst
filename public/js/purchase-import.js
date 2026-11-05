@@ -59,11 +59,11 @@
 
   // ---------- Reading (scan) ----------
   function showScanPanel(message, offerRetry, tone) {
-    $("[data-scan]").innerHTML = `<div class="alert alert-${tone || "info"} d-flex justify-content-between align-items-center gap-2 flex-wrap" role="status"><span>${esc(message)}</span>${offerRetry ? `<button type="button" class="btn btn-sm btn-primary" data-rescan><i class="icon-refresh-cw"></i> ${S.status === "FAILED" ? "Retry" : S.status === "NEEDS_SETUP" ? "Read with AI" : "Read again"}</button>` : ""}</div>`;
+    $("[data-scan]").innerHTML = `<div class="alert alert-${tone || "info"} d-flex justify-content-between align-items-center gap-2 flex-wrap" role="status"><span>${esc(message)}</span>${offerRetry ? `<button type="button" class="btn btn-sm btn-primary" data-rescan><i class="icon-refresh-cw"></i> ${S.status === "FAILED" ? "Retry" : "Read again (keeps your edits)"}</button>` : ""}</div>`;
   }
   $("[data-scan]").addEventListener("click", (e) => { if (e.target.closest("[data-rescan]")) runExtract(); });
   async function runExtract() {
-    const steps = ["Reading the files", S.aiReady ? "Reading the bill (this can take up to a minute)" : "Reading tables", "Matching items and checking totals"];
+    const steps = ["Opening the files", "Reading the text (scans and photos use OCR, up to a minute per page)", "Finding the supplier, items and totals (the optional local AI can take a few minutes)", "Matching items and checking totals"];
     let step = 0;
     const panel = $("[data-scan]");
     const paint = () => { panel.innerHTML = `<div class="panel import-scanning"><div class="panel-body"><div class="d-flex align-items-center gap-2"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span><strong>Reading…</strong></div><ol class="scan-steps">${steps.map((s, i) => `<li class="${i < step ? "done" : i === step ? "now" : ""}">${esc(s)}</li>`).join("")}</ol></div></div>`; };
@@ -93,7 +93,8 @@
     const supplierOptions = `<option value="">— New supplier —</option>` + S.suppliers.map((s) => `<option value="${s.id}" ${s.id === draft.supplierId ? "selected" : ""}>${esc(s.name)}${s.gstin ? " · " + esc(s.gstin) : ""}</option>`).join("");
     const tables = (S.sourceData?.parts || []).map((p, i) => ({ p, i })).filter((x) => x.p.type === "table");
     return `
-      ${S.status === "NEEDS_SETUP" ? `<div class="alert alert-warning"><div class="fw-semibold"><i class="icon-sparkles"></i> AI setup required</div><div class="small">This document needs the AI service to be read automatically. ${tables.length ? "You can map its table below, or enter" : "You can enter"} the lines yourself and still save the purchase.</div><pre class="small mt-2 mb-0">${esc(window.__AI_HELP)}</pre></div>` : ""}
+      ${readReport()}
+      ${S.error ? `<div class="alert alert-${S.status === "NEEDS_SETUP" ? "warning" : "secondary"} small"><strong>${S.status === "NEEDS_SETUP" ? "Could not read this document automatically." : "Note:"}</strong> ${esc(S.error)} ${tables.length ? "You can also map its table below." : ""} Whatever was found is filled in below; nothing is saved to your accounts until you confirm.</div>` : ""}
       ${(S.sourceData?.warnings || []).length ? `<div class="alert alert-secondary small">${S.sourceData.warnings.map(esc).join("<br>")}</div>` : ""}
       ${(draft.notes || []).length ? `<div class="alert alert-info small"><strong>Notes from the reader:</strong> ${draft.notes.map(esc).join(" · ")}</div>` : ""}
       ${tables.length ? mappingPanel(tables) : ""}
@@ -129,6 +130,13 @@
       </section>
       <div data-checks></div>
       <section class="panel import-summary"><div class="panel-body" data-summary></div></section>`;
+  }
+
+  function readReport() {
+    const rep = S.sourceData && S.sourceData.report;
+    if (!rep || !rep.steps) return "";
+    const icon = { ok: "✓", failed: "✗", unavailable: "–", skipped: "–" };
+    return `<details class="import-report small mb-2" ${rep.ok ? "" : "open"}><summary>How this bill was read: ${rep.ok ? `${rep.rows} item row(s) found` : "no item rows found"}${S.extractor ? ` · ${esc(S.extractor === "table" ? "from the document's table" : S.extractor === "local" ? "local parser" : S.extractor.replace("local-ai:", "local AI "))}` : ""}</summary><ul>${rep.steps.map((st) => `<li class="st-${st.status}"><span>${icon[st.status] || "·"}</span> <strong>${esc(st.step)}</strong>: ${esc(st.detail)}</li>`).join("")}</ul></details>`;
   }
 
   function mappingPanel(tables) {
@@ -245,7 +253,7 @@
     const isP = review.isPurchase;
     $("[data-checks]").innerHTML = `
       ${review.duplicates.bills.length ? `<div class="alert alert-danger"><strong>Possible duplicate.</strong> This supplier already has: ${review.duplicates.bills.map((b) => `<a href="/purchases/${b.id}" target="_blank">${esc(b.ref)} (${esc(b.date)}, ${inr(b.total)})</a>`).join(", ")}.<label class="form-check mt-1 mb-0"><input type="checkbox" class="form-check-input" data-ack="duplicateBill" ${draft.acknowledged.duplicateBill ? "checked" : ""} ${locked ? "disabled" : ""}> <span class="form-check-label">I checked: this is a different bill</span></label></div>` : ""}
-      ${review.duplicates.files.length ? `<div class="alert alert-warning small">The same file was uploaded before: ${review.duplicates.files.map((f) => `<a href="/purchases/import/${f.importId}">${esc(f.name)}</a> (${esc(f.status.toLowerCase())})`).join(", ")}.</div>` : ""}
+      ${review.duplicates.files.length ? `<div class="alert ${review.duplicates.files.some((f) => f.status === "POSTED") ? "alert-danger" : "alert-warning"} small">The same file was uploaded before: ${review.duplicates.files.map((f) => `<a href="/purchases/import/${f.importId}">${esc(f.name)}</a> (${esc(f.status === "POSTED" ? "already confirmed as a purchase" : f.status.toLowerCase())})`).join(", ")}.${review.duplicates.files.some((f) => f.status === "POSTED") && !review.duplicates.bills.length ? `<label class="form-check mt-1 mb-0"><input type="checkbox" class="form-check-input" data-ack="duplicateBill" ${draft.acknowledged.duplicateBill ? "checked" : ""} ${locked ? "disabled" : ""}> <span class="form-check-label">I checked: this is a different bill</span></label>` : ""}</div>` : ""}
       ${isP ? `<section class="panel mb-3"><div class="panel-body import-totals">
         <div><span>Items</span><strong>${inr(t.subtotal)}</strong></div>
         <div><span>Bill discount</span><strong>${inr(-t.discount)}</strong></div>
@@ -309,6 +317,7 @@
     if (row && t.dataset.np) {
       row.newProduct = row.newProduct || { name: row.description, unitName: row.unit || "Pieces", hsn: row.hsn, gstRate: row.gstRate, salePrice: null };
       row.newProduct[t.dataset.np] = ["gstRate", "salePrice"].includes(t.dataset.np) ? num(t.value) : t.value;
+      row.autoNew = false;
       return changed(false);
     }
     if (row && t.matches("[data-confirm-match]")) { row.matchConfirmed = t.checked; return changed(false); }
@@ -326,6 +335,7 @@
       $("[data-search-input]", box).focus();
       return true;
     }
+    row.autoNew = false; // the user's own choice is kept
     if (v === "create") { row.action = "create"; row.productId = null; row.newProduct = row.newProduct || { name: row.description, unitName: row.unit || "Pieces", hsn: row.hsn, gstRate: row.gstRate, salePrice: null }; }
     else if (v === "skip") row.action = "skip";
     else if (v.startsWith("p:")) { row.action = "match"; row.productId = v.slice(2); row.matchConfirmed = true; row.unitFactor = null; }
@@ -409,6 +419,7 @@
         review.rows.forEach((rv) => {
           const row = draft.rows.find((r) => r.id === rv.id);
           if (row && row.action === "match" && !row.productId && rv.product && (rv.status === "remembered" || rv.status === "code")) { row.productId = rv.product.id; row.matchConfirmed = true; }
+          if (row && row.action === "create" && row.autoNew && rv.product && (rv.status === "remembered" || rv.status === "code")) Object.assign(row, { action: "match", productId: rv.product.id, matchConfirmed: true, autoNew: false });
         });
         paintReview();
       }
@@ -451,10 +462,8 @@
     renderDoc();
     $("[data-scan]").innerHTML = "";
     if (S.status === "FAILED") showScanPanel(S.error || "The document could not be read.", true, "danger");
-    // Waiting for AI: once a key is configured, the same import can be read without uploading again
-    if (S.status === "NEEDS_SETUP" && S.aiReady) showScanPanel("AI reading is now set up. Read this bill with AI?", true);
     if (!draft) { $("[data-editor]").innerHTML = ""; return; }
-    if (S.status === "DRAFT" && S.extractor) $("[data-scan]").innerHTML = `<div class="small text-muted mb-2">${S.extractor === "table" ? "Read from the document's table (no AI used)." : "Read with AI (" + esc(S.extractor.replace("claude:", "")) + "). Check every value against the document."}</div>`;
+    if (!locked && (S.status === "DRAFT" || S.status === "NEEDS_SETUP")) showScanPanel(S.extractor ? "Read on this computer. Check every value against the document before confirming." : "Read the bill again after fixing the problem above — your edits are kept.", true, "light");
     render();
     runReview();
   }

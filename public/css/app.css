@@ -1386,3 +1386,15 @@ html { scroll-padding-bottom: 96px; }
   .import-summary { position: static; }
 }
 @media print { .import-review-page, .import-upload { display: none !important; } }
+.import-services summary { cursor: pointer; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.import-services.attention { border-color: #f6d79b; }
+.import-services pre { white-space: pre-wrap; background: var(--n-50, #f8f9fc); padding: 8px 10px; border-radius: var(--r-sm); }
+.svc { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; background: var(--n-100, #f1f3f7); color: var(--text-muted); }
+.svc.ok { background: var(--teal-50); color: var(--teal-700); }
+.svc.bad { background: var(--rose-50); color: var(--rose-700); }
+.svc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.import-report summary { cursor: pointer; color: var(--text-2); }
+.import-report ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.import-report li span { display: inline-block; width: 14px; font-weight: 700; }
+.import-report .st-ok span { color: var(--teal-700); }
+.import-report .st-failed span { color: var(--rose-700); }

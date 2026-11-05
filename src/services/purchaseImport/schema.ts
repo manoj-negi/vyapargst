@@ -85,6 +85,8 @@ export const DraftRowSchema = z.object({
     .nullable(),
   /** null = default (increase → update, decrease → keep) */
   updatePrice: z.boolean().nullable(),
+  /** Prepared as a new item automatically (no match when read); becomes a remembered/code match if one applies later */
+  autoNew: z.boolean().optional(),
 });
 export type DraftRow = z.infer<typeof DraftRowSchema>;
 

@@ -707,21 +707,15 @@ This was a visual change only. Records, routes, APIs, validations, calculations,
 
 Purchase Bills → **Import bill with AI**: upload → reading → editable review → **Confirm & Save Purchase**. Manual entry (New purchase) is unchanged.
 
-### Setup (AI provider)
-- **Provider:** Anthropic Claude API through the official SDK (`@anthropic-ai/sdk` 1.3.0); default model `claude-opus-5-5`, override with `AI_IMPORT_MODEL`. The provider code sits behind `BillExtractor` (`src/services/purchaseImport/extractor.ts`), so it can be replaced.
-- **Configure on the server only:** add `ANTHROPIC_API_KEY=sk-ant-…` to `.env` and restart. The key is never sent to browsers or the mobile app. Without a key, PDFs and photos show **"AI setup required"** with these steps, and nothing is simulated.
-- **What is sent:** only for documents that need AI (PDFs, photos/scans, documents without a clear item table): the file content (PDF pages, images, or the extracted text and tables) goes to Anthropic for that one request. Spreadsheets and documents with a clear item table are read on the server and sent nowhere. Logs record only an error name, never document content or keys.
-- **Cost:** billed by Anthropic per token (Claude Opus 5.5: $4 per million input tokens and $20 per million output tokens). A typical one- or two-page bill should be in the range of a few US cents; long or many-page scans cost more. This is an estimate: check your usage in the Anthropic console.
-- **Safety:**
-  - document text is wrapped as data, and the system prompt says to ignore instructions inside it;
-  - the answer must match a strict schema (Zod, structured outputs), or it is rejected;
-  - server-side refusal fallback is enabled (`server-side-fallback-2026-07-01`, `fallbacks: "default"`).
+### Setup (reading provider)
+- **Default since section 18: free local reading** (`AI_IMPORT_PROVIDER=local`): direct parsers, Tesseract OCR and an optional local Ollama model. See [docs/purchase-import-local-setup.md](docs/purchase-import-local-setup.md).
+- **Anthropic Claude (optional, paid):** used only when `AI_IMPORT_PROVIDER=anthropic` **and** `ANTHROPIC_API_KEY` are set on the server. Official SDK (`@anthropic-ai/sdk` 1.3.0), default model `claude-opus-5-5` (`AI_IMPORT_MODEL`), behind `BillExtractor` (`src/services/purchaseImport/extractor.ts`). The key never reaches browsers or the mobile app. In that mode the file content of documents that need reading is sent to Anthropic for that request (Claude Opus 5.5: $4 / $20 per million input / output tokens; a one- or two-page bill is roughly a few US cents, an estimate). Safety: document wrapped as data, strict schema, server-side refusal fallback.
 
 ### Formats (detected from content, not the extension)
 
 | Format | How it is read |
 |---|---|
-| PDF | Embedded text read with pdf.js; scanned PDFs (no text layer) are read by the AI from the page images. Password-protected or damaged files get a clear message. |
+| PDF | Embedded text read with pdf.js; scanned PDFs (no text layer) are rendered and read by Tesseract OCR (section 18). Password-protected or damaged files get a clear message. |
 | JPG/JPEG, PNG, WEBP | Images, with camera orientation and the user's rotation applied |
 | HEIC/HEIF | Converted with macOS `sips` (the bundled image library cannot decode HEIC). Elsewhere: an instruction to send JPEG instead. |
 | TIFF | Up to 10 pages |
@@ -757,7 +751,7 @@ Purchase Bills → **Import bill with AI**: upload → reading → editable revi
 
 ### Validation and posting
 - **Totals:** recalculated with the app's GST engine (never AI arithmetic) and compared with the printed total within ₹1.00. A larger difference must be ticked as checked.
-- **Duplicates:** the same supplier plus the same invoice number (ignoring case and spacing), or the same supplier, date and total, blocks confirmation until ticked. The same file hash is a warning only.
+- **Duplicates:** the same supplier plus the same invoice number (ignoring case and spacing), or the same supplier, date and total, blocks confirmation until ticked. The same file uploaded before is a warning; the same file **already confirmed as a purchase** blocks until ticked (section 18).
 - **Confirm:** one transaction with a row lock, so double clicks, retries and parallel requests post once. It covers:
   - the supplier, if new;
   - new items (stock 0);
@@ -801,9 +795,83 @@ Purchase Bills → **Import bill with AI**: upload → reading → editable revi
 - **Regression:** build, unit 39/39, integration 26/26, invoice entry 15/15, phone app 46/46, profit panel 36/36.
 
 ### Not verified here / limitations
-- **Live AI reading** of real PDFs, scans and photos was not run: there is no Anthropic API key on this machine. The integration is complete and tested with a stand-in client only. After adding a key, test with a few real bills; each one is a paid API call.
+- **Live Claude reading** was not run (no Anthropic key here; tested with a stand-in client). Local reading of the real bill is verified in section 18.
 - **LibreOffice is not installed,** so legacy DOC/PPT conversion is untested; DOCX, PPTX and PDF work.
 - **HEIC conversion relies on macOS;** on a Linux server, phones should send JPEG.
 - **Spreadsheets without recognisable headers** need the column mapping (or AI).
 - **Multi-currency bills** are not handled.
-- **The user's own upload** `bill no 2626.pdf` (real database) is waiting with "AI setup required". Once a key is set, open it from Import purchase bill and click **Read with AI**.
+- ~~The user's own upload `bill no 2626.pdf` waiting with "AI setup required"~~ — read locally in section 18.
+
+## 18. Free local bill reading (no paid API) (2026-11-05)
+
+The importer no longer needs Claude. Default `AI_IMPORT_PROVIDER=local`; works without `ANTHROPIC_API_KEY`; documents stay on this Mac. Setup, commands, sizes and limits: [docs/purchase-import-local-setup.md](docs/purchase-import-local-setup.md).
+
+### Hardware and tools (checked on this Mac)
+- Apple M1 MacBook Air, 8 GB RAM, 8 cores, ~28 GB free, macOS 26.6.1.
+- Tesseract 5.5.3 (Apache-2.0, already installed; eng + osd). poppler 26.10.0 `pdftoppm` (installed with brew). Ollama 0.40.13 (MIT, installed with brew).
+- Local model `granite3.3:2b` (IBM Granite 3.3, Apache-2.0, 2.5B, Q4_K_M, 1.55 GB download, 2.0 GB loaded). Rejected: `qwen2.5:3b` (Qwen licence, not Apache/MIT), `phi4-mini` (licence not stated on its Ollama page, 2.5 GB), 7–8B models (too heavy for 8 GB next to the app and PostgreSQL).
+
+### How a bill is read (`extractImport`, each step reported on the review screen)
+1. **Layout:** words with positions from the PDF text layer (`layout.ts → pdfLayout`), or from Tesseract word boxes (`ocrImage`, `--psm 6`, TSV with confidence) for photos and scanned PDFs (pages rendered with `pdftoppm` at 300 dpi; `sips` for one page without poppler). OCR coordinates are scaled to a 595-pt page; words are grouped by Tesseract's own line ids, so slightly tilted photos keep their rows; stuck-on table marks are cleaned (`1)Index`, `93.22]`, `4Pcs`).
+2. **Rule parser** (`ruleParser.ts`), for Tally-style and similar GST invoices:
+   - **Supplier:** the seller block (name, address, phone, GSTIN other than the business's own; "for NAME" signature). OCR GSTINs are repaired by position (O/0, I/1, S/5) only when the GSTIN check digit confirms it.
+   - **Invoice details:** label/value pairs (Invoice No., Dated). When the label can't be read, the number next to the date is used (never from Ack/IRN/e-way lines) and flagged.
+   - **Item table:** columns from the header (also headers split over 2–3 lines; "Rate (Incl. of Tax)" vs rate). Each line must satisfy qty × rate (− disc) = amount; if not, the printed numbers that do are used (a misplaced discount or lost decimal point is detected and flagged).
+   - **Totals:** CGST/SGST/IGST, round-off, charges and the grand total; reading stops at "Amount chargeable" and the HSN summary. GST rates come from the HSN summary when lines don't show them. An unlabelled total is accepted only if it equals items + taxes + round-off.
+   - It never fills a value it did not find; doubtful ones are listed as uncertain.
+3. **Optional local AI** (`localAi.ts`), only when the parser found no rows, the totals don't reconcile, or the supplier or invoice number is missing, and Ollama is running locally. JSON-schema structured output, temperature 0, 4-minute timeout. Its answer is grounded:
+   - numbers, GSTIN, HSN, invoice number (not Ack/IRN) and dates that are not printed are removed and flagged;
+   - lines whose qty × rate isn't their amount are flagged; invented lines are dropped.
+   - Its rows replace the parser's only when the parser had none, or when its rows add up and the parser's didn't.
+4. **Claude** only if explicitly chosen (`AI_IMPORT_PROVIDER=anthropic` + key).
+
+### Review behaviour added
+- **Unmatched lines:** prepared as **new items** (`autoNew`), created only on confirmation and changeable to a match. When a remembered or exact-code match appears later (e.g. after choosing the supplier), they switch to it; a user's own "create" stays.
+- **Never a fake success:** "How this bill was read" lists every step (ok / failed / not available, with the reason and command). With no rows it says "No item lines could be read automatically", keeps everything found, and the status is DRAFT. It is NEEDS_SETUP only when OCR itself is missing.
+- **Read again (keeps your edits):** re-runs the reading without re-uploading. Header fields and rows you changed or added stay, deleted rows stay deleted, and untouched ones take the new reading (`sourceData.machineDraft`). Fixed: for an import that had no earlier reading, lines typed by hand were kept but the newly read lines were dropped. Now both are kept, with a note to delete duplicates.
+- **Duplicate protection:**
+  - the same file already confirmed as a purchase now blocks until ticked;
+  - the duplicate check also runs when the supplier is found by exact GSTIN but not yet chosen;
+  - bill dates are compared as local calendar days (they were compared in UTC, a day early for IST);
+  - confirmation never creates a second party with the same GSTIN.
+- **Same-name new items:** when a bill prints the same name for different variants (this bill has five "Ex-Note Book" lines at different rates), confirmation is blocked until each new item gets a distinct name; names are never invented.
+- **Setup panel** (`views/purchase-import/_services.ejs`, `GET /api/purchase-imports/status`): the live status of OCR, page rendering and local AI, with the exact Mac commands, model size and memory, and the phone note.
+
+### Verified
+- **The real supplier bill** `bill no 2626.pdf` (SEHGAL ENTERPRISES, Tally e-invoice) on the test copy, through the review screen. All three forms give the same result:
+
+  | Form | Time |
+  |---|---|
+  | Text PDF | 3 s |
+  | Scanned PDF (rendered image, no text layer, OCR) | 7 s |
+  | Tilted, blurred phone-style photo | 4 s |
+
+  - **Supplier:** SEHGAL ENTERPRISES, GSTIN 05ASNPS0578E1ZI (OCR read "OSASNPSO578E1Z1"; corrected via the check digit), phone 0135-2652661, address.
+  - **Invoice:** 26-27/2626 dated 2026-11-04.
+  - **All 12 items** with HSN, quantity, unit, rate excluding tax, GST 18% / 0% (exempt) and amount.
+  - **Totals:** round-off 0.06; calculated total ₹9,891.00 equals the printed ₹9,891.00.
+  - Blockers left: confirming the 3 suggested matches, and naming the five "Ex-Note Book" new items apart.
+  - On the photo, OCR misread the printed subtotal (9782.38); this was detected and noted because the lines plus taxes give the printed total.
+- **Local AI forced** on the photo's OCR text: 152 s, 2.0 GB, 100% GPU. It was poor on numbers (rates including tax, GST 9%, a 2022 date), which led to the date and qty × rate grounding. It is documented as a weak fallback.
+- **Real database,** extraction only, on the user's import `79450ee8…` (backup of the row first: scratchpad `backup_import_79450ee8.json`):
+  - now DRAFT with 12 rows; ₹9,891 calculated = printed;
+  - the user's earlier typed invoice number "2626" kept;
+  - blocked as "same file already confirmed".
+  - Record counts before and after were identical (invoices 39, items 95, parties 13, mappings 1). Nothing posted.
+- **Tests:**
+  - unit 49/49 (new `ruleParser.test.ts`: the Tally layout, no invented rows, OCR column drift, GSTIN check/repair, OCR word clean-up, dates, AI grounding);
+  - integration 28/28 (new: an OCR'd bill image read end to end; re-read keeps edits and deletions; a photo with nothing readable gives an honest no-rows draft and Claude is not called even with a key present; manual-plus-read merge);
+  - browser import flow 24/24 (test copy); browser flows passed; mobile env 3/3; build OK.
+
+### Found during verification (not changed by me)
+- **The real database has purchase `PB-0001`** (SEHGAL ENTERPRISES, ref 26-27/2626, ₹1,100.06 unpaid, **1 line**: Index File PVC 10 × ₹110 incl. tax), confirmed from import `16b8f6c1…` on 2026-11-05 15:45 UTC.
+  - **Cause:** that import's draft held only one hand-typed line, because of the re-read merge bug fixed above.
+  - **Its effects:** it created the supplier SEHGAL ENTERPRISES, added +10 stock to Index File PVC, and remembered one mapping; no price changed.
+  - **Left as is:** it is the user's own record, and whether to edit it (add the other 11 lines) or cancel it is the user's decision.
+
+### Limits
+- Handwritten bills, dark or very blurred photos, multi-column or unusual layouts may give few or no rows; the screen says so and keeps what was found.
+- One real supplier layout (Tally) was verified; other layouts are covered by the generic header and column logic and by tests, not by real bills.
+- The local AI is slow and weak on 8 GB.
+- Hindi OCR needs `tesseract-lang`.
+

@@ -10,13 +10,7 @@
     back: { href: '/purchases', label: 'Purchase Bills', key: '/purchases' }
   }) %>
 
-  <% if (!aiReady) { %>
-  <div class="alert alert-warning import-setup" role="status">
-    <div class="fw-semibold mb-1"><i class="icon-sparkles"></i> AI setup required for PDFs and photos</div>
-    <div class="small mb-2">Spreadsheets (Excel, CSV, ODS) and documents with a clear item table are read without AI, and you can always enter the lines yourself on the review screen. Reading PDFs, scans and photos needs the AI service:</div>
-    <pre class="small mb-0"><%= aiHelp %></pre>
-  </div>
-  <% } %>
+  <%- include('_services', { services: services }) %>
 
   <section class="panel import-upload" data-import-upload>
     <div class="panel-body">
