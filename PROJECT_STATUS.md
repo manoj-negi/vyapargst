@@ -875,3 +875,19 @@ The importer no longer needs Claude. Default `AI_IMPORT_PROVIDER=local`; works w
 - The local AI is slow and weak on 8 GB.
 - Hindi OCR needs `tesseract-lang`.
 
+
+## 19. Orange theme (2026-11-05)
+
+The visual theme changed from indigo/violet to a warm orange. Layout, behaviour, data, and invoice print/PDF are unchanged.
+- **Tokens** (`public/css/app.css` `:root`): an `--accent-50…900` orange scale (#FFF7ED to #7C2D12) and the signature gradient `--grad` (#F97316 → #EA580C).
+  - Warm stone neutrals: page `#F9F6F1`, white surfaces, charcoal text `#1C1917`.
+  - Warm shadows; an orange focus ring.
+  - Bootstrap primary is `#C2410C`.
+- **Contrast:** white text sits only on ≥ 4.5:1 orange. Primary buttons use `#CF480B → #B93D0B` (4.58–5.62:1), and orange text is `#C2410C` or darker. The bright #F97316 → #EA580C gradient is used only decoratively (active nav icon and bar, section markers, brand marks, banners).
+- **Sidebar:** warm charcoal with an orange glow and an orange active item; light warm text.
+- **Unchanged meanings:** green (success), red (errors and destructive actions) and amber (warnings) keep their colours. Info alerts moved to sky blue, so they are not confused with warnings.
+- **Elsewhere:** the `theme-color` meta, the login page, and the mobile app's connection/offline screen (rebuilt and synced to Android and iOS with the same server URL, `192.168.1.46:3000`).
+- **Not changed:** the invoice and report print templates (self-contained), the `@media print` rules (identical), and the stamp preview.
+- **Verified** on the test copy:
+  - a computed-colour scan of 11 pages, a dropdown, a dialog and 3 phone screens found 0 leftover blue/purple and 0 page errors;
+  - build OK; unit 49/49, integration 28/28, mobile 3/3, browser flows 15/15.
