@@ -1,0 +1,95 @@
+<%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
+<%- include('_styles') %>
+<% var anyFilter = filters.from || filters.to || filters.status; %>
+<div class="page" data-list-key="/ledger/customer/<%= customer.id %>">
+  <%- include('../partials/page-header', {
+    title: customer.name,
+    badge: include('_division', { c: customer }),
+    subtitle: [customer.phone, customer.billingAddress].filter(Boolean).join(' · ') + (customer.phone || customer.billingAddress ? '. ' : '') + 'Rough register: not part of sales or balances until billed.',
+    back: { href: '/ledger', label: 'Customer Ledger', key: '/ledger' },
+    actions: '<a href="/ledger/customer/' + customer.id + '/new" class="btn btn-outline-secondary" data-shortcut-new><i class="icon-plus"></i> Add new sale</a>' +
+      (pendingCount ? ' <a href="/ledger/customer/' + customer.id + '/invoice" class="btn btn-primary"><i class="icon-file-check"></i> Generate invoice</a>' : '')
+  }) %>
+
+  <div class="kpi-grid">
+    <div class="kpi"><div class="kpi-label">Pending (not billed)</div><div class="kpi-value"><%= inr(pendingAmount) %></div><div class="kpi-sub"><%= pendingCount %> <%= pendingCount === 1 ? 'entry' : 'entries' %><%= anyFilter ? ' in this view' : '' %></div></div>
+    <div class="kpi"><div class="kpi-label">Billed</div><div class="kpi-value"><%= inr(billedAmount) %></div><div class="kpi-sub">Ledger amount of billed entries</div></div>
+  </div>
+
+  <div class="panel">
+    <form method="GET" action="/ledger/customer/<%= customer.id %>" class="filter-bar" role="search">
+      <div class="f f-date"><label class="form-label" for="lf">From</label><input type="date" id="lf" name="from" class="form-control form-control-sm" value="<%= filters.from %>"></div>
+      <div class="f f-date"><label class="form-label" for="lt">To</label><input type="date" id="lt" name="to" class="form-control form-control-sm" value="<%= filters.to %>"></div>
+      <div class="f f-select"><label class="form-label" for="ls">Show</label>
+        <select id="ls" name="status" class="form-select form-select-sm">
+          <option value="">All entries</option>
+          <option value="PENDING" <%= filters.status === 'PENDING' ? 'selected' : '' %>>Pending</option>
+          <option value="BILLED" <%= filters.status === 'BILLED' ? 'selected' : '' %>>Billed</option>
+        </select></div>
+      <div class="f-actions">
+        <% if (anyFilter) { %><a href="/ledger/customer/<%= customer.id %>" class="btn btn-sm btn-outline-secondary">Clear</a><% } %>
+        <button class="btn btn-sm btn-primary"><i class="icon-filter"></i> Apply</button>
+      </div>
+    </form>
+
+    <div class="table-scroll sticky">
+      <table class="table table-app">
+        <thead><tr>
+          <th style="width:115px">Date</th>
+          <th>Item</th>
+          <th class="num" style="width:90px">Qty</th>
+          <th class="num" style="width:110px">Price</th>
+          <th class="num" style="width:120px">Amount</th>
+          <th style="width:150px">Status</th>
+          <th style="width:100px"></th>
+        </tr></thead>
+        <tbody>
+          <% if (entries.length === 0) { %>
+            <tr data-static><td colspan="7"><div class="empty-state"><i class="icon-notebook-pen"></i>
+              <div class="title"><%= anyFilter ? 'No entries match these filters' : 'No sales noted for this customer yet' %></div>
+              <a href="/ledger/customer/<%= customer.id %>/new" class="btn btn-sm btn-primary"><i class="icon-plus"></i> Add new sale</a>
+            </div></td></tr>
+          <% } %>
+          <% entries.forEach(function(e) {
+               var billed = e.status === 'BILLED';
+               var n = e.items.length; %>
+            <% e.items.forEach(function(it, i) { %>
+              <tr class="<%= billed ? 'row-muted' : '' %>"<%- i === n - 1 ? '' : ' style="border-bottom-style:dashed"' %>>
+                <% if (i === 0) { %>
+                  <td class="nowrap fw-semibold" rowspan="<%= n %>" style="vertical-align:top"><%= fdate(e.entryDate) %>
+                    <% if (e.note) { %><div class="cell-sub fw-normal" title="<%= e.note %>"><%= e.note %></div><% } %>
+                  </td>
+                <% } %>
+                <td><%= it.productName %></td>
+                <td class="num nowrap"><%= qty(it.quantity) %><% if (it.unit) { %> <span class="text-muted small"><%= it.unit %></span><% } %></td>
+                <td class="num"><%= inr(it.price) %></td>
+                <td class="num"><%= inr(it.amount) %></td>
+                <% if (i === 0) { %>
+                  <td rowspan="<%= n %>" style="vertical-align:top">
+                    <% if (billed) { %>
+                      <span class="status-badge status-paid">Billed</span>
+                      <div class="cell-sub"><a href="/invoices/<%= e.invoice.id %>"><%= e.invoice.invoiceNo %></a></div>
+                    <% } else { %>
+                      <span class="status-badge status-partial">Pending</span>
+                      <% if (e.invoice) { %><div class="cell-sub" title="The invoice was cancelled, so this entry can be billed again"><%= e.invoice.invoiceNo %> cancelled</div><% } %>
+                    <% } %>
+                    <% if (n > 1) { %><div class="cell-sub">Total <strong><%= inr(e.total) %></strong></div><% } %>
+                  </td>
+                  <td rowspan="<%= n %>" class="text-end nowrap" style="vertical-align:top">
+                    <% if (!billed) { %>
+                      <a href="/ledger/entries/<%= e.id %>/edit" class="btn btn-sm btn-outline-secondary btn-icon" title="Edit entry of <%= fdate(e.entryDate) %>" aria-label="Edit entry of <%= fdate(e.entryDate) %>"><i class="icon-pencil"></i></a>
+                      <form method="POST" action="/ledger/entries/<%= e.id %>/delete" class="d-inline m-0" data-confirm="Delete the entry of <%= fdate(e.entryDate) %> (<%= inr(e.total) %>)? This cannot be undone." data-confirm-title="Delete ledger entry" data-confirm-label="Delete" data-confirm-tone="danger">
+                        <button class="btn btn-sm btn-outline-danger btn-icon" title="Delete entry" aria-label="Delete entry of <%= fdate(e.entryDate) %>"><i class="icon-trash-2"></i></button>
+                      </form>
+                    <% } %>
+                  </td>
+                <% } %>
+              </tr>
+            <% }) %>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<%- include('../partials/layout-end') %>

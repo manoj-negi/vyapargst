@@ -1,0 +1,2 @@
+<%# Section and department labels of a customer: include('_division', { c: customer }) %>
+<% if (c.section || c.department) { %><span class="ledger-div"><% if (c.section) { %><span class="badge-soft" title="Section"><i class="icon-layers" aria-hidden="true"></i>&nbsp;<%= c.section %></span><% } %><% if (c.department) { %><span class="badge-soft badge-soft-n" title="Department"><i class="icon-building" aria-hidden="true"></i>&nbsp;<%= c.department %></span><% } %></span><% } %>

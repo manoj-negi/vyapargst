@@ -204,7 +204,9 @@ export function documentController(docType: DocType) {
       prisma.saleInvoice.findMany({
         where,
         include: { customer: true, convertedTo: { select: { id: true, invoiceNo: true, status: true } } },
-        orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }],
+        // Number order, newest first: numbers are allocated when a document is created, so creation
+        // order is number order even when an invoice is back-dated (sorting by date mixed them up)
+        orderBy: [{ createdAt: "desc" }, { invoiceNo: "desc" }],
         take: 500,
       }),
       prisma.saleInvoice.aggregate({ where: { ...where, status: "ACTIVE" }, _sum: { total: true, receivedAmount: true, balance: true } }),

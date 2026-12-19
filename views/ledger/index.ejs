@@ -1,0 +1,84 @@
+<%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
+<%- include('_styles') %>
+<div class="page" data-list-key="/ledger">
+  <%- include('../partials/page-header', {
+    title: 'Customer Ledger',
+    subtitle: 'Rough sales register. Note what a customer takes, bill it later. Entries do not change stock, sales or balances until an invoice is generated.',
+    actions: '<a href="/customers/new" class="btn btn-outline-secondary"><i class="icon-user-plus"></i> New customer</a>'
+  }) %>
+
+  <div class="kpi-grid">
+    <div class="kpi"><div class="kpi-label">Pending amount</div><div class="kpi-value"><%= inr(pendingAmount) %></div><div class="kpi-sub">Not billed yet</div></div>
+    <div class="kpi"><div class="kpi-label">Pending entries</div><div class="kpi-value"><%= pendingEntries %></div><div class="kpi-sub">Across all customers</div></div>
+    <div class="kpi"><div class="kpi-label">Customers to bill</div><div class="kpi-value"><%= pendingCustomers %></div><div class="kpi-sub">With pending entries</div></div>
+  </div>
+
+  <div class="panel">
+    <div class="filter-bar" role="search">
+      <div class="f" style="flex:1 1 260px">
+        <label class="form-label" for="ledgerSearch">Find customer</label>
+        <input type="search" id="ledgerSearch" class="form-control form-control-sm" placeholder="Type a name, department, phone or address" autocomplete="off" autofocus>
+      </div>
+      <div class="f f-select">
+        <label class="form-label" for="ledgerShow">Show</label>
+        <select id="ledgerShow" class="form-select form-select-sm">
+          <option value="all">All customers</option>
+          <option value="pending">With pending entries</option>
+        </select>
+      </div>
+    </div>
+    <div class="table-scroll sticky">
+      <table class="table table-app" id="ledgerCustomers">
+        <thead><tr><th>Customer</th><th style="width:150px">Last entry</th><th class="num" style="width:110px">Pending</th><th class="num" style="width:150px">Pending amount</th><th style="width:1%"></th></tr></thead>
+        <tbody>
+          <% if (customers.length === 0) { %>
+            <tr data-static><td colspan="5"><div class="empty-state"><i class="icon-users"></i><div class="title">No customers yet</div><a href="/customers/new" class="btn btn-sm btn-primary"><i class="icon-user-plus"></i> Add customer</a></div></td></tr>
+          <% } %>
+          <% customers.forEach(function(c) { %>
+            <% var sub = [c.phone, c.billingAddress].filter(Boolean).join(' · '); %>
+            <tr data-name="<%= [c.name, c.section, c.department, sub].filter(Boolean).join(' ').toLowerCase() %>" data-pending="<%= c.pendingEntries %>">
+              <td><a href="/ledger/customer/<%= c.id %>" class="cell-main"><%= c.name %></a><%- include('_division', { c: c }) %><% if (sub) { %><div class="cell-sub cell-truncate" style="max-width:520px" title="<%= sub %>"><%= sub %></div><% } %></td>
+              <td class="nowrap"><%= c.lastEntryDate ? fdate(c.lastEntryDate) : '—' %></td>
+              <td class="num"><% if (c.pendingEntries) { %><span class="status-badge status-partial"><%= c.pendingEntries %></span><% } else { %><span class="text-muted">0</span><% } %></td>
+              <td class="num fw-semibold"><%= c.pendingEntries ? inr(c.pendingAmount) : '—' %></td>
+              <td class="text-end nowrap">
+                <a href="/ledger/customer/<%= c.id %>/new" class="btn btn-sm btn-outline-secondary"><i class="icon-plus"></i> Add sale</a>
+                <a href="/ledger/customer/<%= c.id %>" class="btn btn-sm btn-primary">Open</a>
+              </td>
+            </tr>
+          <% }) %>
+          <tr id="ledgerNoMatch" data-static hidden><td colspan="5"><div class="empty-state"><i class="icon-search"></i><div class="title">No customer matches</div></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script>
+  (function () {
+    var search = document.getElementById("ledgerSearch");
+    var show = document.getElementById("ledgerShow");
+    var rows = Array.prototype.slice.call(document.querySelectorAll("#ledgerCustomers tbody tr[data-name]"));
+    var none = document.getElementById("ledgerNoMatch");
+    try { if (localStorage.getItem("ledgerShow")) show.value = localStorage.getItem("ledgerShow"); } catch (e) {}
+    function apply() {
+      var q = search.value.trim().toLowerCase();
+      var onlyPending = show.value === "pending";
+      var shown = 0;
+      rows.forEach(function (r) {
+        var ok = (!q || r.dataset.name.indexOf(q) !== -1) && (!onlyPending || Number(r.dataset.pending) > 0);
+        r.hidden = !ok;
+        if (ok) shown++;
+      });
+      none.hidden = shown > 0 || rows.length === 0;
+    }
+    search.addEventListener("input", apply);
+    show.addEventListener("change", function () { try { localStorage.setItem("ledgerShow", show.value); } catch (e) {} apply(); });
+    search.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      var first = rows.find(function (r) { return !r.hidden; });
+      if (first) { e.preventDefault(); window.location.href = first.querySelector("a.cell-main").href; }
+    });
+    apply();
+  })();
+</script>
+<%- include('../partials/layout-end') %>

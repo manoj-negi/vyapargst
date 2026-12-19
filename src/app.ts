@@ -23,6 +23,7 @@ import { productsApiRouter } from "./routes/api/products.api";
 import { hsnApiRouter } from "./routes/api/hsn.api";
 import { invoicesApiRouter } from "./routes/api/invoices.api";
 import { customersApiRouter } from "./routes/api/customers.api";
+import { ledgerRouter } from "./routes/ledger.routes";
 
 export function createApp() {
   const app = express();
@@ -100,6 +101,7 @@ export function createApp() {
   app.use(customersRouter);
   app.use(purchaseImportRouter); // before invoicesRouter, whose /purchases/:id would match /purchases/import
   app.use(invoicesRouter);
+  app.use(ledgerRouter);
   app.use(reportsRouter);
   app.use(settingsRouter);
   app.use(productsApiRouter);

@@ -154,6 +154,7 @@ model Business {
   auditLogs         AuditLog[]
   purchaseImports   PurchaseImport[]
   supplierItemMaps  SupplierItemMap[]
+  ledgerEntries     LedgerEntry[]
 }
 
 model BusinessSettings {
@@ -202,6 +203,7 @@ model Customer {
   invoices         SaleInvoice[]
   paymentVouchers  PaymentVoucher[]
   supplierItemMaps SupplierItemMap[]
+  ledgerEntries    LedgerEntry[]
 
   @@index([businessId, name])
 }
@@ -280,6 +282,7 @@ model Product {
   stockTransactions StockTransaction[]
   supplierItemMaps  SupplierItemMap[]
   priceHistory      ProductPriceHistory[]
+  ledgerItems       LedgerItem[]
 
   @@index([businessId, name])
   @@index([businessId, itemCode])
@@ -414,6 +417,7 @@ model SaleInvoice {
   allocations       PaymentAllocation[]
   stockTransactions StockTransaction[]
   importedFrom      PurchaseImport?
+  ledgerEntries     LedgerEntry[]
 
   @@unique([businessId, docType, invoiceNo])
   @@index([businessId, docType, invoiceDate])
@@ -659,4 +663,44 @@ model ProductPriceHistory {
   createdAt      DateTime   @default(now())
 
   @@index([productId, createdAt])
+}
+
+// ---------- Customer ledger (rough sales register) ----------
+// A note of what a customer took on a date, kept until a bill is made. It never touches stock,
+// GST, payments, balances or reports; only the sale invoice generated from it does, by the
+// existing invoice rules. An entry is pending while invoiceId is null or points to a cancelled
+// invoice, and billed while its invoice is active (status is derived, never stored).
+model LedgerEntry {
+  id         String       @id @default(uuid())
+  businessId String
+  business   Business     @relation(fields: [businessId], references: [id])
+  customerId String
+  customer   Customer     @relation(fields: [customerId], references: [id])
+  entryDate  DateTime
+  note       String?
+  invoiceId  String?
+  invoice    SaleInvoice? @relation(fields: [invoiceId], references: [id])
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  items      LedgerItem[]
+
+  @@index([businessId, customerId, entryDate])
+  @@index([invoiceId])
+}
+
+model LedgerItem {
+  id          String      @id @default(uuid())
+  entryId     String
+  entry       LedgerEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product     @relation(fields: [productId], references: [id])
+  productName String
+  unit        String?
+  quantity    Decimal     @db.Decimal(12, 2)
+  price       Decimal     @db.Decimal(12, 2)
+  amount      Decimal     @db.Decimal(12, 2)
+  position    Int         @default(0)
+
+  @@index([entryId])
+  @@index([productId])
 }

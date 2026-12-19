@@ -891,3 +891,59 @@ The visual theme changed from indigo/violet to a warm orange. Layout, behaviour,
 - **Verified** on the test copy:
   - a computed-colour scan of 11 pages, a dropdown, a dialog and 3 phone screens found 0 leftover blue/purple and 0 page errors;
   - build OK; unit 49/49, integration 28/28, mobile 3/3, browser flows 15/15.
+
+## 20. Customer Ledger: rough sales register (branch `ui-updates`, 2026-12-14)
+
+A digital version of the shop's rough register. You note what a customer took on which date, and later generate one invoice from the entries you select. Menu: **Sale → Customer Ledger**.
+
+### How it behaves
+- A ledger entry is only a note. Saving, editing or deleting it does **not** touch stock, invoices, invoice numbers, GST, payments, party balances, the dashboard or reports. It lives in two new tables that nothing else reads.
+- **Generate Invoice** hands the selected entries to the existing `saveDocument()`, unchanged. Stock, GST (CGST+SGST or IGST), numbering, balance and audit then change once, under the normal invoice rules. Stock is therefore deducted exactly once.
+- One transaction covers it all. The entries are locked (`SELECT … FOR UPDATE`) and re-checked as pending, then the invoice is saved and the entries are linked. On any failure nothing is saved, no invoice number is used, and the entries stay pending.
+- Status is derived, not stored. An entry is **Pending** when it has no invoice or its invoice was cancelled, and **Billed** while its invoice is active. Cancelling the invoice in the usual way therefore returns its entries to pending, and they can be billed again, without any change to the cancel code.
+- Billed entries cannot be edited, deleted or billed again. Every create, update, delete and bill is written to `AuditLog` (entity `LEDGER_ENTRY`).
+- **Partial billing:** tick any subset of entries, or pick a date range. Unticked entries stay pending.
+- **Invoice lines:** the same item at the same price is combined into one line. The entry dates are written in the invoice notes ("Supplied on: …"). GST rate, HSN and with/without-tax setting come from the item master, the same as adding the item by hand. Section and department default to the customer's and can be changed on the generate screen.
+- Items must be picked from the item catalog, and customers are existing customers. No customer or product records are copied.
+
+### Files
+- New: `src/services/ledger/ledgerService.ts`, `src/services/ledger/ledger.itest.ts`, `src/controllers/ledger.controller.ts`, `src/routes/ledger.routes.ts`, `views/ledger/{index,customer,form,generate}.ejs`, `public/js/ledger-form.js`, `prisma/migrations/20261214120000_customer_ledger/migration.sql`.
+- Changed: `prisma/schema.prisma` (two new models, plus relation fields on Business, Customer, Product and SaleInvoice that do not change those tables), `src/app.ts` (one router line), `views/partials/sidebar.ejs` (one menu link).
+- Not changed: the invoice, GST, stock, numbering, payment and report code.
+
+### Endpoints
+`GET /ledger` · `GET /ledger/customer/:customerId` · `GET|POST /ledger/customer/:customerId/new` · `GET|POST /ledger/entries/:id/edit` · `POST /ledger/entries/:id/delete` · `GET|POST /ledger/customer/:customerId/invoice` · `POST /api/ledger/customer/:customerId/preview` (JSON, read-only).
+
+### Migration `20261214120000_customer_ledger`
+Additive only: `CREATE TABLE "LedgerEntry"`, `CREATE TABLE "LedgerItem"`, their indexes and foreign keys to existing rows. No existing table, column or row is altered. As in earlier migrations, `prisma migrate diff` emitted `DROP TABLE "session"`, which was removed by hand. Nothing in the app hard-deletes customers, products or invoices, so the new foreign keys block nothing.
+
+### Verification (2026-12-14)
+- Backup `~/vyapargst-backups/2026-12-14_214719_manual` (from the live database `city_app_local_restore` on Homebrew PostgreSQL 18, port 5433). SHA-256 of `database.dump` and `uploads.tar.gz` matched the manifest.
+- Restored into `vyapargst_ledger_trial`. Counts, totals, stock and a row-by-row md5 of all 23 app tables were identical to live.
+- Migration applied there with `prisma migrate deploy`. The md5 of every existing table was identical afterwards, and the `session` table was intact.
+- Integration tests: 12 new (`ledger.itest.ts`) plus the 28 existing, all passing. Covered:
+  - entries move no stock and create no invoices, payments, balances or report rows
+  - edit and delete with audit
+  - input validation and cross-business protection
+  - consolidated invoice GST (intra- and inter-state)
+  - combined lines
+  - partial billing
+  - double billing, including two concurrent bills and a resubmitted form
+  - rollback on failure using no invoice number
+  - cancel → pending → re-bill
+  - ordinary invoices unchanged
+- End-to-end on the trial copy through the running app (HTTP and headless Chrome):
+  - entries changed nothing until billed
+  - the invoice took the next real number (INV-0057 after INV-0056)
+  - stock fell once
+  - cancelling restored stock and pending status
+  - 33 entries billed into one invoice
+  - existing pages (invoices, PDF, dashboard, reports, customers) load
+  - no JS errors; no horizontal scroll at phone width
+- Live database migrated: **pending owner approval** (see below).
+
+### Remaining
+- Apply the migration to the live database after approval: `npm run backup`, then `npx prisma migrate deploy` (never `migrate dev` or `reset`).
+- Not built, by request (kept simple): department master, ledger reports or exports, discounts on ledger lines (set them on the generated invoice if needed).
+- The generated invoice can be edited like any invoice. The ledger entries stay linked to it but are not updated by the edit.
+- `mobile-app/scripts/environments.test.mjs` is picked up by `vitest run` but is not a vitest suite (pre-existing; unrelated).

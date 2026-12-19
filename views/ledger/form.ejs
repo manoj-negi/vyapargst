@@ -1,0 +1,60 @@
+<%- include('../partials/layout-start', { title: title, activeNav: activeNav }) %>
+<%- include('_styles') %>
+<div class="page page-narrow" style="max-width:980px">
+  <%- include('../partials/page-header', {
+    title: (entryId ? 'Edit sale · ' : 'Add sale · ') + customer.name,
+    badge: include('_division', { c: customer }),
+    subtitle: 'Saved as a note only. No invoice, stock or GST change until you generate an invoice.',
+    back: { href: '/ledger/customer/' + customer.id, label: customer.name }
+  }) %>
+  <%- include('../partials/form-errors', { errors: errors }) %>
+
+  <form method="POST" action="<%= entryId ? '/ledger/entries/' + entryId + '/edit' : '/ledger/customer/' + customer.id + '/new' %>" id="ledgerForm" data-dirty-guard novalidate>
+    <input type="hidden" name="itemsJson" id="itemsJson" value="">
+    <div class="panel"><section class="form-section">
+      <div class="fgrid">
+        <div class="s3"><label class="form-label" for="lgDate">Sale date <span class="req">*</span></label><input type="date" id="lgDate" name="date" class="form-control" required value="<%= values.date %>"></div>
+        <div class="s9"><label class="form-label" for="lgNote">Note <span class="text-muted fw-normal">(optional: department, person, slip no.)</span></label><input type="text" id="lgNote" name="note" class="form-control" maxlength="300" value="<%= values.note %>"></div>
+      </div>
+    </section>
+
+    <div class="table-scroll">
+      <table class="table table-app" id="lgItems">
+        <thead><tr>
+          <th style="width:36px">#</th>
+          <th>Item <span class="req">*</span></th>
+          <th class="num" style="width:120px">Qty</th>
+          <th class="num" style="width:150px">Price (₹)</th>
+          <th class="num" style="width:130px">Amount</th>
+          <th style="width:48px"></th>
+        </tr></thead>
+        <tbody></tbody>
+        <tfoot>
+          <tr>
+            <td colspan="2"><button type="button" class="btn btn-sm btn-outline-secondary" id="lgAddRow"><i class="icon-plus"></i> Add item</button></td>
+            <td colspan="2" class="num fw-semibold">Total</td>
+            <td class="num fw-bold" id="lgTotal">₹0.00</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    <div class="cell-sub px-3 pb-3">Price is pre-filled from the item master and can be changed. GST is worked out only when the invoice is generated, using each item's GST rate and its "with tax / without tax" setting.</div>
+    </div>
+
+    <div class="action-bar">
+      <span class="hint"><span class="req">*</span> Required</span>
+      <div class="btns">
+        <a href="/ledger/customer/<%= customer.id %>" class="btn btn-outline-secondary">Cancel</a>
+        <% if (!entryId) { %><button type="submit" name="next" value="another" class="btn btn-outline-primary"><i class="icon-copy-plus"></i> Save &amp; add another</button><% } %>
+        <button type="submit" class="btn btn-primary" data-shortcut-save><i class="icon-check"></i> <%= entryId ? 'Save changes' : 'Save entry' %></button>
+      </div>
+    </div>
+  </form>
+</div>
+<div class="autocomplete-menu" id="lgMenu" role="listbox"></div>
+<script>
+  window.LEDGER_ITEMS = <%- JSON.stringify(values.items || []).replace(/</g, '\\u003c') %>;
+</script>
+<script src="/js/ledger-form.js"></script>
+<%- include('../partials/layout-end') %>
